@@ -1,0 +1,8 @@
+[package]
+name = "evoui-core"
+version = "3.0.0"
+edition = "2021"
+description = "EvoUI village simulation core: mutating villages on a large toroidal map that colonize and battle"
+license = "GPL-3.0-only"
+
+[dependencies]

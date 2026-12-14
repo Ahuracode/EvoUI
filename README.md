@@ -1,12 +1,18 @@
 # EvoUI
 
-**EvoUI is NanoPond.** The application identity, package name and interface language are EvoUI's; the
-simulation is a direct port of [NanoPond](https://github.com/ppareit/NanoPond) 3.1.0 (Android), pinned at
-commit [`a291ca2`](https://github.com/ppareit/NanoPond/commit/a291ca2bdd8a5ee3e2f48381f497554a6a2b6511).
+**EvoUI has two worlds.** The main screen is NanoPond: a direct port of
+[NanoPond](https://github.com/ppareit/NanoPond) 3.1.0 (Android), pinned at
+commit [`a291ca2`](https://github.com/ppareit/NanoPond/commit/a291ca2bdd8a5ee3e2f48381f497554a6a2b6511) —
+its virtual machine, 64-instruction genomes, toroidal pond, energy economy and colour projection,
+with a Persian interface.
 
-Two users installing the same APK get the same pond, because there is no genetic UI evolution left: the
-app runs NanoPond's virtual machine, its 64-instruction genomes, its toroidal pond, its energy economy and
-its colour projection. The previous EvoUI genetic-algorithm layer has been removed.
+The second world, **دهکده‌ها (Villages)**, is new in 3.0 and written in **Rust**: a much bigger
+256×256 toroidal map inhabited by villages. Each village carries a behavioural genome
+(aggression, fertility, defence, expansion, mutation rate), harvests energy from its territory,
+grows, claims empty land, sends out settlers that **found daughter villages with mutated traits**,
+and **battles neighbouring villages** for contested cells. Lineages diverge through mutation, so
+the map fills with related-but-different cultures that fight whoever is adjacent. Open it from the
+⋮ menu → «دهکده‌ها (Rust)».
 
 [![Android CI](https://github.com/Ahuracode/EvoUI/actions/workflows/android.yml/badge.svg)](https://github.com/Ahuracode/EvoUI/actions/workflows/android.yml)
 
@@ -38,6 +44,32 @@ needed to obtain the APK.
 - Provides the two-sided drawer (Report / Detail), the report counters, the detail panel, the 5×5
   neighbourhood preview and the hex genome editor with instruction keypad.
 - Play/Pause, Edit, Reset, Help, Feedback and About, matching the reference interaction model.
+
+## Villages (Rust core)
+
+- `rust/evoui-core` — the simulation, no dependencies, deterministic per seed.
+  Rules per tick: harvest energy from territory fertility, pay upkeep, grow (or starve),
+  expand into empty land, colonize when population and energy pass thresholds (30% of the
+  parent leaves as settlers; the daughter inherits mutated traits and the parent's lineage),
+  and battle border cells (force = frontier population density × trait × luck; both sides
+  bleed, the winner captures the cell). Villages with no land or almost no people go extinct
+  and free their territory. Slow trait drift keeps even long-lived villages mutating.
+- `rust/evoui-jni` — JNI bridge (`cdylib`) exposing the world to
+  `dev.evoui.villages.VillageEngine`; the Compose screen
+  (`dev.evoui.villages.VillageActivity`) renders the owner grid coloured by lineage with
+  live stats and the largest villages.
+- Headless demo and tests:
+
+```bash
+cd rust
+cargo test --workspace                    # mutation, colonization, battles, determinism, wrap
+cargo run --release -p evoui-core -- 3000 42 256   # ticks, seed, map size -> stats + ASCII map
+```
+
+- Android native build: CI installs the NDK and runs `tools/build-rust-android.sh`
+  (cargo-ndk, arm64-v8a + armeabi-v7a + x86_64 into `app/src/main/jniLibs/`), so release APKs
+  carry `libevoui_jni.so`. A local build without that step still runs NanoPond; the Villages
+  screen explains the missing library instead of crashing.
 
 ## Parity
 

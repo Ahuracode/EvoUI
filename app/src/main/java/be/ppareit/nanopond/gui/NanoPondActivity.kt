@@ -134,7 +134,12 @@ class NanoPondActivity : ComponentActivity() {
                         onReset = { activeDialog = AppDialog.ResetConfirmation },
                         onHelp = { activeDialog = AppDialog.Help },
                         onFeedback = ::sendFeedback,
-                        onAbout = { activeDialog = AppDialog.About }
+                        onAbout = { activeDialog = AppDialog.About },
+                        onVillages = {
+                            startActivity(
+                                Intent(this, dev.evoui.villages.VillageActivity::class.java)
+                            )
+                        }
                     )
                 },
                 containerColor = Color.Black
@@ -281,7 +286,8 @@ class NanoPondActivity : ComponentActivity() {
         onReset: () -> Unit,
         onHelp: () -> Unit,
         onFeedback: () -> Unit,
-        onAbout: () -> Unit
+        onAbout: () -> Unit,
+        onVillages: () -> Unit
     ) {
         var menuExpanded by remember { mutableStateOf(false) }
 
@@ -341,6 +347,13 @@ class NanoPondActivity : ComponentActivity() {
                         onClick = {
                             menuExpanded = false
                             onReset()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.villages_title)) },
+                        onClick = {
+                            menuExpanded = false
+                            onVillages()
                         }
                     )
                     DropdownMenuItem(

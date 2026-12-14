@@ -10,3 +10,6 @@ captures/
 *.apk
 *.aab
 !docs/screenshots/*.png
+# Rust village core
+rust/target/
+app/src/main/jniLibs/

@@ -1,0 +1,851 @@
+//! EvoUI village simulation core.
+//!
+//! A large toroidal map inhabited by villages. Each village carries a
+//! genome of behavioural traits (aggression, fertility, defence, expansion,
+//! mutation rate). Villages harvest energy from their territory, grow,
+//! expand into empty land, send out settlers that found daughter villages
+//! with mutated traits, and battle neighbouring villages for contested
+//! cells. Lineages diverge through mutation, so over time the map fills
+//! with related-but-different cultures that cooperate with nobody and
+//! fight whoever is adjacent.
+//!
+//! The simulation is fully deterministic for a given seed: the same seed
+//! always produces the same history (see [`World::state_hash`]).
+
+/// Deterministic RNG (xoshiro256++ seeded through splitmix64).
+#[derive(Clone, Debug)]
+pub struct Rng {
+    s: [u64; 4],
+}
+
+impl Rng {
+    pub fn new(seed: u64) -> Self {
+        let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut next = move || {
+            z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut x = z;
+            x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            x ^ (x >> 31)
+        };
+        Rng { s: [next(), next(), next(), next()] }
+    }
+
+    pub fn next_u64(&mut self) -> u64 {
+        let result = (self.s[0].wrapping_add(self.s[3])).rotate_left(23).wrapping_add(self.s[0]);
+        let t = self.s[1] << 17;
+        self.s[2] ^= self.s[0];
+        self.s[3] ^= self.s[1];
+        self.s[1] ^= self.s[2];
+        self.s[0] ^= self.s[3];
+        self.s[2] ^= t;
+        self.s[3] = self.s[3].rotate_left(45);
+        result
+    }
+
+    /// Uniform in [0, 1).
+    pub fn f32(&mut self) -> f32 {
+        (self.next_u64() >> 40) as f32 / (1u64 << 24) as f32
+    }
+
+    /// Uniform in [lo, hi).
+    pub fn range(&mut self, lo: f32, hi: f32) -> f32 {
+        lo + self.f32() * (hi - lo)
+    }
+
+    pub fn below(&mut self, n: usize) -> usize {
+        if n == 0 { 0 } else { (self.next_u64() % n as u64) as usize }
+    }
+
+    pub fn chance(&mut self, p: f32) -> bool {
+        self.f32() < p
+    }
+}
+
+/// Behavioural genome of a village. Every trait is in [0, 1].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Traits {
+    /// How often the village attacks neighbours and how hard it hits.
+    pub aggression: f32,
+    /// Population growth rate.
+    pub fertility: f32,
+    /// How well the village holds contested cells.
+    pub defense: f32,
+    /// How fast the village claims empty land.
+    pub expansion: f32,
+    /// How strongly daughter villages (and slow drift) mutate.
+    pub mutation_rate: f32,
+}
+
+impl Traits {
+    pub fn random(rng: &mut Rng) -> Self {
+        Traits {
+            aggression: rng.range(0.15, 0.85),
+            fertility: rng.range(0.2, 0.9),
+            defense: rng.range(0.15, 0.85),
+            expansion: rng.range(0.2, 0.9),
+            mutation_rate: rng.range(0.05, 0.45),
+        }
+    }
+
+    /// A mutated copy: every trait is perturbed by up to
+    /// `mutation_rate * 0.6`, then clamped back into [0, 1]. With a
+    /// mutation rate of 0 the copy is identical.
+    pub fn mutated(&self, rng: &mut Rng) -> Self {
+        let m = self.mutation_rate;
+        let mut perturb = |v: f32| (v + rng.range(-1.0, 1.0) * m * 0.6).clamp(0.0, 1.0);
+        Traits {
+            aggression: perturb(self.aggression),
+            fertility: perturb(self.fertility),
+            defense: perturb(self.defense),
+            expansion: perturb(self.expansion),
+            mutation_rate: perturb(self.mutation_rate).clamp(0.01, 0.9),
+        }
+    }
+
+    /// Slow in-place drift, applied rarely so a long-lived village still
+    /// changes through mutation even without founding daughters.
+    pub fn drift(&mut self, rng: &mut Rng) {
+        *self = Traits {
+            mutation_rate: self.mutation_rate,
+            ..self.mutated(rng)
+        };
+        // Drift is gentler than founding mutation: pull halfway back is
+        // implicit in the small call probability; keep values bounded.
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Village {
+    pub id: u32,
+    /// Parent village id, or `None` for a founding village.
+    pub parent: Option<u32>,
+    /// Id of the founding ancestor; villages sharing a lineage are kin.
+    pub lineage: u32,
+    pub generation: u32,
+    pub name: String,
+    /// Centre of the founding site (map coordinates).
+    pub center: (usize, usize),
+    pub population: f32,
+    pub energy: f32,
+    pub traits: Traits,
+    pub age_ticks: u64,
+    pub alive: bool,
+    /// Owned cell indices (into the world grid).
+    cells: Vec<usize>,
+    /// Sum of cell fertility over the territory, maintained incrementally.
+    fertility_sum: f32,
+}
+
+impl Village {
+    pub fn territory(&self) -> usize {
+        self.cells.len()
+    }
+
+    /// Colour hue in [0, 1) derived from lineage, so kin look alike.
+    pub fn hue(&self) -> f32 {
+        let mut h = (self.lineage as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        h ^= h >> 29;
+        (h % 360) as f32 / 360.0
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub width: usize,
+    pub height: usize,
+    pub initial_villages: usize,
+    pub max_villages: usize,
+    pub seed: u64,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            width: 256,
+            height: 256,
+            initial_villages: 24,
+            max_villages: 400,
+            seed: 42,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Stats {
+    pub tick: u64,
+    pub villages_alive: usize,
+    pub villages_founded: u64,
+    pub battles: u64,
+    pub cells_captured: u64,
+    pub extinctions: u64,
+    pub total_population: f32,
+    pub claimed_cells: usize,
+}
+
+const EMPTY: u32 = u32::MAX;
+/// People one territory cell can support.
+const CAPACITY_PER_CELL: f32 = 12.0;
+/// Population needed before a village sends out settlers.
+const COLONIZE_POPULATION: f32 = 600.0;
+/// Energy a founding expedition costs the parent.
+const COLONIZE_ENERGY: f32 = 350.0;
+/// Fraction of the parent population that leaves as settlers.
+const SETTLER_FRACTION: f32 = 0.3;
+
+const NAME_A: &[&str] = &[
+    "آباد", "شهر", "ده", "قلعه", "باغ", "چشمه", "کوه", "دشت", "رود", "خورشید", "ماه", "ستاره",
+    "گل", "سنگ", "باد", "آتش", "برف", "جنگل", "صحرا", "دریا",
+];
+const NAME_B: &[&str] = &[
+    "نو", "کهنه", "بزرگ", "کوچک", "سبز", "سرخ", "زرین", "سیمین", "آرام", "تند", "بلند", "ژرف",
+    "روشن", "تاریک", "آزاد", "استوار",
+];
+
+fn village_name(rng: &mut Rng) -> String {
+    format!(
+        "{}‌{}",
+        NAME_A[rng.below(NAME_A.len())],
+        NAME_B[rng.below(NAME_B.len())]
+    )
+}
+
+pub struct World {
+    config: Config,
+    rng: Rng,
+    /// Owner village id per cell, or EMPTY.
+    owner: Vec<u32>,
+    /// Position of each cell inside its owner's `cells` vec (for O(1) removal).
+    pos_in_owner: Vec<i32>,
+    /// Static land fertility per cell in [0.2, 1.4].
+    fertility: Vec<f32>,
+    villages: Vec<Village>,
+    stats: Stats,
+}
+
+impl World {
+    pub fn new(config: Config) -> Self {
+        let mut rng = Rng::new(config.seed);
+        let n = config.width * config.height;
+        // Fertility: coarse random blobs smoothed by neighbour averaging,
+        // so some regions are worth fighting over.
+        let mut fertility: Vec<f32> = (0..n).map(|_| rng.range(0.2, 1.4)).collect();
+        for _ in 0..2 {
+            let prev = fertility.clone();
+            for y in 0..config.height {
+                for x in 0..config.width {
+                    let i = y * config.width + x;
+                    let l = prev[y * config.width + (x + config.width - 1) % config.width];
+                    let r = prev[y * config.width + (x + 1) % config.width];
+                    let u = prev[((y + config.height - 1) % config.height) * config.width + x];
+                    let d = prev[((y + 1) % config.height) * config.width + x];
+                    fertility[i] = (prev[i] * 2.0 + l + r + u + d) / 6.0;
+                }
+            }
+        }
+        let mut world = World {
+            owner: vec![EMPTY; n],
+            pos_in_owner: vec![-1; n],
+            fertility,
+            villages: Vec::new(),
+            stats: Stats::default(),
+            rng,
+            config,
+        };
+        for _ in 0..world.config.initial_villages {
+            if let Some((x, y)) = world.find_empty_site(6) {
+                let traits = Traits::random(&mut world.rng);
+                world.found_village(x, y, None, traits, 220.0, 500.0);
+            }
+        }
+        world.refresh_stats();
+        world
+    }
+
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    pub fn stats(&self) -> Stats {
+        self.stats
+    }
+
+    pub fn villages(&self) -> &[Village] {
+        &self.villages
+    }
+
+    pub fn alive_villages(&self) -> impl Iterator<Item = &Village> {
+        self.villages.iter().filter(|v| v.alive)
+    }
+
+    /// Owner grid as village ids, -1 for empty land. Row-major.
+    pub fn owner_grid(&self) -> Vec<i32> {
+        self.owner
+            .iter()
+            .map(|&o| if o == EMPTY { -1 } else { o as i32 })
+            .collect()
+    }
+
+    fn idx(&self, x: usize, y: usize) -> usize {
+        (y % self.config.height) * self.config.width + (x % self.config.width)
+    }
+
+    fn neighbours(&self, cell: usize) -> [usize; 4] {
+        let (w, h) = (self.config.width, self.config.height);
+        let (x, y) = (cell % w, cell / w);
+        [
+            y * w + (x + w - 1) % w,
+            y * w + (x + 1) % w,
+            ((y + h - 1) % h) * w + x,
+            ((y + 1) % h) * w + x,
+        ]
+    }
+
+    fn claim(&mut self, village: u32, cell: usize) {
+        let old = self.owner[cell];
+        if old == village {
+            return;
+        }
+        if old != EMPTY {
+            self.release(old, cell);
+        }
+        self.owner[cell] = village;
+        let v = &mut self.villages[village as usize];
+        self.pos_in_owner[cell] = v.cells.len() as i32;
+        v.cells.push(cell);
+        v.fertility_sum += self.fertility[cell];
+    }
+
+    fn release(&mut self, village: u32, cell: usize) {
+        let pos = self.pos_in_owner[cell];
+        debug_assert!(pos >= 0);
+        let v = &mut self.villages[village as usize];
+        let last = *v.cells.last().unwrap();
+        v.cells.swap_remove(pos as usize);
+        if last != cell {
+            self.pos_in_owner[last] = pos;
+        }
+        v.fertility_sum -= self.fertility[cell];
+        self.owner[cell] = EMPTY;
+        self.pos_in_owner[cell] = -1;
+    }
+
+    /// Find a random site whose radius-`r` disc is completely empty.
+    fn find_empty_site(&mut self, r: i32) -> Option<(usize, usize)> {
+        let (w, h) = (self.config.width as i32, self.config.height as i32);
+        for _ in 0..80 {
+            let x = self.rng.below(w as usize) as i32;
+            let y = self.rng.below(h as usize) as i32;
+            let mut ok = true;
+            'disc: for dy in -r..=r {
+                for dx in -r..=r {
+                    if dx * dx + dy * dy > r * r {
+                        continue;
+                    }
+                    let cx = (x + dx).rem_euclid(w) as usize;
+                    let cy = (y + dy).rem_euclid(h) as usize;
+                    if self.owner[cy * self.config.width + cx] != EMPTY {
+                        ok = false;
+                        break 'disc;
+                    }
+                }
+            }
+            if ok {
+                return Some((x as usize, y as usize));
+            }
+        }
+        None
+    }
+
+    fn found_village(
+        &mut self,
+        x: usize,
+        y: usize,
+        parent: Option<u32>,
+        traits: Traits,
+        population: f32,
+        energy: f32,
+    ) -> u32 {
+        let id = self.villages.len() as u32;
+        let (lineage, generation) = match parent {
+            Some(p) => {
+                let pv = &self.villages[p as usize];
+                (pv.lineage, pv.generation + 1)
+            }
+            None => (id, 0),
+        };
+        let name = village_name(&mut self.rng);
+        self.villages.push(Village {
+            id,
+            parent,
+            lineage,
+            generation,
+            name,
+            center: (x, y),
+            population,
+            energy,
+            traits,
+            age_ticks: 0,
+            alive: true,
+            cells: Vec::new(),
+            fertility_sum: 0.0,
+        });
+        // Founding disc of radius 2.
+        for dy in -2i32..=2 {
+            for dx in -2i32..=2 {
+                if dx * dx + dy * dy <= 5 {
+                    let cx = (x as i32 + dx).rem_euclid(self.config.width as i32) as usize;
+                    let cy = (y as i32 + dy).rem_euclid(self.config.height as i32) as usize;
+                    let cell = self.idx(cx, cy);
+                    if self.owner[cell] == EMPTY {
+                        self.claim(id, cell);
+                    }
+                }
+            }
+        }
+        self.stats.villages_founded += 1;
+        id
+    }
+
+    /// Advance the simulation one tick.
+    pub fn tick(&mut self) {
+        self.stats.tick += 1;
+        let ids: Vec<u32> = self
+            .villages
+            .iter()
+            .filter(|v| v.alive)
+            .map(|v| v.id)
+            .collect();
+        for id in ids {
+            if !self.villages[id as usize].alive {
+                continue;
+            }
+            self.village_turn(id);
+        }
+        self.refresh_stats();
+    }
+
+    pub fn run(&mut self, ticks: u64) {
+        for _ in 0..ticks {
+            self.tick();
+        }
+    }
+
+    fn village_turn(&mut self, id: u32) {
+        // --- harvest, upkeep, growth -------------------------------------
+        {
+            let v = &mut self.villages[id as usize];
+            v.age_ticks += 1;
+            let harvest = v.fertility_sum * 1.6;
+            let upkeep = v.population * 0.012;
+            v.energy = (v.energy + harvest - upkeep).clamp(-500.0, 20_000.0);
+            let capacity = (v.cells.len() as f32 * CAPACITY_PER_CELL).max(1.0);
+            if v.energy > 0.0 {
+                let growth = v.population * v.traits.fertility * 0.012
+                    * (1.0 - v.population / capacity).max(0.0);
+                v.population += growth;
+            } else {
+                // Starvation.
+                v.population *= 0.97;
+            }
+            // Slow mutation drift.
+            if self.rng.chance(0.002) {
+                let mut t = v.traits;
+                t.drift(&mut self.rng);
+                v.traits = t;
+            }
+        }
+        if self.check_extinct(id) {
+            return;
+        }
+
+        // --- expansion into empty land -----------------------------------
+        let expansion = self.villages[id as usize].traits.expansion;
+        let attempts = 1 + (expansion * 3.0) as usize;
+        for _ in 0..attempts {
+            if self.villages[id as usize].energy < 4.0 {
+                break;
+            }
+            if let Some(cell) = self.frontier_cell(id, EMPTY) {
+                self.claim(id, cell);
+                self.villages[id as usize].energy -= 4.0;
+            }
+        }
+
+        // --- colonize: found a daughter village --------------------------
+        let (pop, energy, alive_count) = {
+            let v = &self.villages[id as usize];
+            (v.population, v.energy, self.stats.villages_alive)
+        };
+        if pop > COLONIZE_POPULATION
+            && energy > COLONIZE_ENERGY
+            && alive_count < self.config.max_villages
+            && self.rng.chance(0.25)
+        {
+            if let Some((x, y)) = self.find_empty_site(5) {
+                let parent_traits = self.villages[id as usize].traits;
+                let child_traits = parent_traits.mutated(&mut self.rng);
+                let settlers = pop * SETTLER_FRACTION;
+                {
+                    let v = &mut self.villages[id as usize];
+                    v.population -= settlers;
+                    v.energy -= COLONIZE_ENERGY;
+                }
+                self.found_village(x, y, Some(id), child_traits, settlers, 300.0);
+            }
+        }
+
+        // --- battle a neighbour ------------------------------------------
+        let aggression = self.villages[id as usize].traits.aggression;
+        let attacks = if self.rng.chance(aggression) {
+            1 + (aggression * 3.0) as usize
+        } else {
+            0
+        };
+        for _ in 0..attacks {
+            self.battle_once(id);
+            if !self.villages[id as usize].alive {
+                return;
+            }
+        }
+        self.check_extinct(id);
+    }
+
+    /// A random cell adjacent to `id`'s territory owned by `wanted`
+    /// (EMPTY for empty land, or any enemy when `wanted == u32::MAX - 1`).
+    fn frontier_cell(&mut self, id: u32, wanted: u32) -> Option<usize> {
+        let cells_len = self.villages[id as usize].cells.len();
+        if cells_len == 0 {
+            return None;
+        }
+        for _ in 0..24 {
+            let cell = self.villages[id as usize].cells[self.rng.below(cells_len)];
+            let ns = self.neighbours(cell);
+            let n = ns[self.rng.below(4)];
+            let o = self.owner[n];
+            let hit = if wanted == EMPTY {
+                o == EMPTY
+            } else {
+                o != EMPTY && o != id
+            };
+            if hit {
+                return Some(n);
+            }
+        }
+        None
+    }
+
+    /// One contested-cell battle between `attacker` and whoever owns a
+    /// random border cell. Returns true if a battle happened.
+    fn battle_once(&mut self, attacker: u32) -> bool {
+        let Some(cell) = self.frontier_cell(attacker, EMPTY - 1) else {
+            return false;
+        };
+        let defender = self.owner[cell];
+        if defender == EMPTY || defender == attacker {
+            return false;
+        }
+        self.stats.battles += 1;
+        let (a_pop, a_agg, a_cells) = {
+            let v = &self.villages[attacker as usize];
+            (v.population, v.traits.aggression, v.cells.len().max(1) as f32)
+        };
+        let (d_pop, d_def, d_cells) = {
+            let v = &self.villages[defender as usize];
+            (v.population, v.traits.defense, v.cells.len().max(1) as f32)
+        };
+        // Force each side can bring to one border cell: population density
+        // on the frontier, scaled by the relevant trait and luck.
+        let a_force = (a_pop / a_cells.sqrt()) * (0.4 + a_agg) * self.rng.range(0.6, 1.4);
+        let d_force = (d_pop / d_cells.sqrt()) * (0.4 + d_def) * self.rng.range(0.6, 1.4);
+        // Both sides bleed; the weaker bleeds more.
+        let total = a_force + d_force + f32::EPSILON;
+        self.villages[attacker as usize].population =
+            (a_pop - d_force / total * 14.0).max(0.0);
+        self.villages[defender as usize].population =
+            (d_pop - a_force / total * 14.0).max(0.0);
+        if a_force > d_force {
+            self.claim(attacker, cell);
+            self.stats.cells_captured += 1;
+            self.check_extinct(defender);
+        }
+        true
+    }
+
+    fn check_extinct(&mut self, id: u32) -> bool {
+        let v = &self.villages[id as usize];
+        if v.alive && (v.cells.is_empty() || v.population < 5.0) {
+            let cells = std::mem::take(&mut self.villages[id as usize].cells);
+            for cell in cells {
+                self.owner[cell] = EMPTY;
+                self.pos_in_owner[cell] = -1;
+            }
+            let v = &mut self.villages[id as usize];
+            v.fertility_sum = 0.0;
+            v.population = 0.0;
+            v.alive = false;
+            self.stats.extinctions += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn refresh_stats(&mut self) {
+        let mut alive = 0usize;
+        let mut pop = 0.0f32;
+        let mut claimed = 0usize;
+        for v in &self.villages {
+            if v.alive {
+                alive += 1;
+                pop += v.population;
+                claimed += v.cells.len();
+            }
+        }
+        self.stats.villages_alive = alive;
+        self.stats.total_population = pop;
+        self.stats.claimed_cells = claimed;
+    }
+
+    /// FNV-1a hash of the full state; equal seeds give equal hashes.
+    pub fn state_hash(&self) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut mix = |x: u64| {
+            h ^= x;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        };
+        mix(self.stats.tick);
+        for &o in &self.owner {
+            mix(o as u64);
+        }
+        for v in &self.villages {
+            mix(v.id as u64);
+            mix(v.alive as u64);
+            mix(v.population.to_bits() as u64);
+            mix(v.energy.to_bits() as u64);
+            mix(v.traits.aggression.to_bits() as u64);
+            mix(v.traits.fertility.to_bits() as u64);
+            mix(v.traits.defense.to_bits() as u64);
+            mix(v.traits.expansion.to_bits() as u64);
+            mix(v.traits.mutation_rate.to_bits() as u64);
+        }
+        h
+    }
+
+    /// Downsampled ASCII map: one char per block, letter by lineage,
+    /// '.' for empty land. Useful for the CLI demo and logs.
+    pub fn ascii_map(&self, cols: usize, rows: usize) -> String {
+        let (w, h) = (self.config.width, self.config.height);
+        let mut out = String::new();
+        for r in 0..rows {
+            for c in 0..cols {
+                let x0 = c * w / cols;
+                let y0 = r * h / rows;
+                let x1 = ((c + 1) * w / cols).max(x0 + 1);
+                let y1 = ((r + 1) * h / rows).max(y0 + 1);
+                // Majority owner in the block.
+                let mut best: i32 = -1;
+                let mut best_n = 0usize;
+                let mut counts: Vec<(u32, usize)> = Vec::new();
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        let o = self.owner[y * w + x];
+                        if o == EMPTY {
+                            continue;
+                        }
+                        match counts.iter_mut().find(|(id, _)| *id == o) {
+                            Some(e) => e.1 += 1,
+                            None => counts.push((o, 1)),
+                        }
+                    }
+                }
+                for (id, n) in counts {
+                    if n > best_n {
+                        best_n = n;
+                        best = id as i32;
+                    }
+                }
+                if best < 0 {
+                    out.push('.');
+                } else {
+                    let lineage = self.villages[best as usize].lineage;
+                    let ch = (b'A' + (lineage % 26) as u8) as char;
+                    out.push(ch);
+                }
+            }
+            out.push('\n');
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn small(seed: u64) -> World {
+        World::new(Config {
+            width: 96,
+            height: 96,
+            initial_villages: 10,
+            max_villages: 120,
+            seed,
+        })
+    }
+
+    #[test]
+    fn mutation_changes_traits_within_bounds() {
+        let mut rng = Rng::new(7);
+        let base = Traits {
+            aggression: 0.5,
+            fertility: 0.5,
+            defense: 0.5,
+            expansion: 0.5,
+            mutation_rate: 0.4,
+        };
+        let mut changed = 0;
+        for _ in 0..200 {
+            let m = base.mutated(&mut rng);
+            for v in [m.aggression, m.fertility, m.defense, m.expansion, m.mutation_rate] {
+                assert!((0.0..=1.0).contains(&v), "trait out of bounds: {v}");
+            }
+            if m != base {
+                changed += 1;
+            }
+        }
+        assert!(changed > 150, "mutation rarely changed traits: {changed}/200");
+        // Zero mutation rate => identical copy (except mutation_rate clamp).
+        let frozen = Traits { mutation_rate: 0.0, ..base };
+        let m = frozen.mutated(&mut rng);
+        assert_eq!(m.aggression, base.aggression);
+        assert_eq!(m.fertility, base.fertility);
+    }
+
+    #[test]
+    fn villages_colonize_and_found_daughters() {
+        let mut w = small(42);
+        let founded0 = w.stats().villages_founded;
+        w.run(1500);
+        let s = w.stats();
+        assert!(
+            s.villages_founded > founded0 + 5,
+            "expected colonization, founded {} -> {}",
+            founded0,
+            s.villages_founded
+        );
+        // Daughters exist with a parent and generation >= 1, kin share lineage.
+        let daughter = w
+            .villages()
+            .iter()
+            .find(|v| v.parent.is_some())
+            .expect("a daughter village");
+        assert!(daughter.generation >= 1);
+        let parent = &w.villages()[daughter.parent.unwrap() as usize];
+        assert_eq!(daughter.lineage, parent.lineage);
+    }
+
+    #[test]
+    fn battles_happen_and_capture_territory() {
+        let mut w = small(1234);
+        w.run(2500);
+        let s = w.stats();
+        assert!(s.battles > 0, "no battles in 2500 ticks");
+        assert!(s.cells_captured > 0, "no territory ever captured");
+    }
+
+    #[test]
+    fn weaker_village_loses_cells_to_stronger() {
+        // Hand-built duel: a huge aggressive village next to a tiny one.
+        let mut w = World::new(Config {
+            width: 64,
+            height: 64,
+            initial_villages: 0,
+            max_villages: 10,
+            seed: 9,
+        });
+        let strong = w.found_village(
+            20,
+            32,
+            None,
+            Traits { aggression: 1.0, fertility: 0.5, defense: 0.5, expansion: 0.0, mutation_rate: 0.1 },
+            5000.0,
+            5000.0,
+        );
+        let weak = w.found_village(
+            27,
+            32,
+            None,
+            Traits { aggression: 0.0, fertility: 0.5, defense: 0.0, expansion: 0.0, mutation_rate: 0.1 },
+            60.0,
+            500.0,
+        );
+        // Grow both until they touch, then let them fight.
+        for _ in 0..400 {
+            w.tick();
+            // Keep the strong village strong and expansion off for the weak.
+            w.villages[strong as usize].population = 5000.0;
+            w.villages[strong as usize].energy = 5000.0;
+        }
+        let weak_cells = w.villages[weak as usize].territory();
+        assert!(
+            !w.villages[weak as usize].alive || weak_cells < 13,
+            "weak village kept all its land: {weak_cells} cells"
+        );
+        assert!(w.stats().battles > 0);
+    }
+
+    #[test]
+    fn deterministic_same_seed_same_hash() {
+        let mut a = small(2024);
+        let mut b = small(2024);
+        a.run(600);
+        b.run(600);
+        assert_eq!(a.state_hash(), b.state_hash());
+        let mut c = small(2025);
+        c.run(600);
+        assert_ne!(a.state_hash(), c.state_hash());
+    }
+
+    #[test]
+    fn map_wraps_toroidally() {
+        let mut w = World::new(Config {
+            width: 32,
+            height: 32,
+            initial_villages: 0,
+            max_villages: 10,
+            seed: 3,
+        });
+        // Found at the corner: the disc must wrap to the far edges.
+        let id = w.found_village(0, 0, None, Traits::random(&mut Rng::new(1)), 200.0, 500.0);
+        assert_eq!(w.owner[w.idx(31, 0)], id, "west wrap missing");
+        assert_eq!(w.owner[w.idx(0, 31)], id, "north wrap missing");
+        assert_eq!(w.owner[w.idx(31, 31)], id, "corner wrap missing");
+    }
+
+    #[test]
+    fn big_map_runs_and_fills() {
+        let mut w = World::new(Config::default()); // 256x256
+        w.run(800);
+        let s = w.stats();
+        assert!(s.villages_alive > 10, "alive={}", s.villages_alive);
+        assert!(s.claimed_cells > 3000, "claimed={}", s.claimed_cells);
+        assert!(s.total_population > 5000.0);
+    }
+
+    #[test]
+    fn extinction_frees_land() {
+        let mut w = World::new(Config {
+            width: 48,
+            height: 48,
+            initial_villages: 0,
+            max_villages: 10,
+            seed: 5,
+        });
+        let id = w.found_village(24, 24, None, Traits::random(&mut Rng::new(2)), 100.0, 0.0);
+        w.villages[id as usize].population = 1.0;
+        w.tick();
+        assert!(!w.villages[id as usize].alive);
+        assert_eq!(w.stats().extinctions, 1);
+        assert!(w.owner_grid().iter().all(|&o| o == -1));
+    }
+}

@@ -35,7 +35,7 @@ jobs:
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -name sdkmanager -type f | sort | tail -n 1)"
           echo "Using $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          "$SDKMANAGER" --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.2.12479018"
           # AGP resolves compileSdk 37 to a directory named android-37
           if [ ! -d "$ANDROID_HOME/platforms/android-37" ]; then
             ln -s "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37" \
@@ -44,6 +44,20 @@ jobs:
 
       - name: Verify parity with upstream NanoPond
         run: ./tools/verify-upstream-parity.sh
+
+
+      - name: Rust village core tests
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          cargo test --workspace --manifest-path rust/Cargo.toml
+
+      - name: Build Rust native library (cargo-ndk)
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          cargo install cargo-ndk --locked
+          ./tools/build-rust-android.sh
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4

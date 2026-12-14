@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">EvoUI</string>
 
+    <string name="villages_title">دهکده‌ها (Rust)</string>
     <string name="help_title">راهنما</string>
     <string name="feedback_title">بازخورد</string>
     <string name="about_title">درباره</string>
