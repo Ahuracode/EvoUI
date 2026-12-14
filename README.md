@@ -22,9 +22,10 @@ GitHub Actions builds this repository on every push and attaches the APK to the 
 
 For modern phones there is an explicitly labelled arm64 build:
 **[EvoUI-arm64-v8a.apk](https://github.com/Ahuracode/EvoUI/releases/download/v1.0.0-arm64-v8a/EvoUI-arm64-v8a.apk)**.
-EvoUI contains no native libraries, so both files are ABI independent and install on arm64-v8a,
-armeabi-v7a and x86_64 devices; the arm64 asset simply names the target and keeps a future native
-slice scoped to arm64.
+The only native code in the app is two small AndroidX support libraries used by Compose path rendering
+and DataStore's shared counter (about 17 KB in total). The arm64 artefact ships just the
+`lib/arm64-v8a` slice, so it is the right download for modern phones; `EvoUI-debug.apk` is the
+universal build and also carries `armeabi-v7a`, `x86` and `x86_64` slices.
 
 * Open the file on the phone and allow installation from this source, or
 * `adb install -r EvoUI-debug.apk`
