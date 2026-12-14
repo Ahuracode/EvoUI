@@ -12,7 +12,7 @@
         android:supportsRtl="true"
         tools:targetApi="31">
         <activity
-            android:name=".gui.NanoPondActivity"
+            android:name="dev.evoui.villages.VillageActivity"
             android:theme="@style/AppTheme"
             android:windowSoftInputMode="adjustNothing"
             android:exported="true">
@@ -21,10 +21,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity
-            android:name="dev.evoui.villages.VillageActivity"
-            android:theme="@style/AppTheme"
-            android:exported="false" />
     </application>
 
 </manifest>

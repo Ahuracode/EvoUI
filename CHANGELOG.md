@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.2.0 — Villages are the app (دهکده‌ها خودِ اپ‌اند)
+
+* The app now opens directly into the pixel-art villages scene.
+  `VillageActivity` is the launcher and only screen.
+* NanoPond removed entirely: activity, GUI, core engine, tests, resources,
+  upstream-parity CI step and docs. No menu entry, no dead code.
+* Namespace is now `dev.evoui`; README rewritten — EvoUI is the village world.
+
 ## 3.1.0 — Pixel-art villages (دهکدهٔ پیکسلی)
 
 * Villages screen is now a visual pixel-art scene instead of an abstract

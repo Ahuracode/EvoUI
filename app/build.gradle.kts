@@ -4,15 +4,15 @@ plugins {
 }
 
 android {
-    namespace = "be.ppareit.nanopond"
+    namespace = "dev.evoui"
     compileSdk = 37
 
     defaultConfig {
         applicationId = "dev.evoui"
         minSdk = 27
         targetSdk = 37
-        versionCode = 30100
-        versionName = "3.1.0"
+        versionCode = 30200
+        versionName = "3.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -51,8 +51,6 @@ android {
 }
 
 dependencies {
-    implementation("net.vrallev.android:cat:1.0.5")
-
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)

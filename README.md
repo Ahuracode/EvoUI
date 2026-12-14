@@ -1,22 +1,10 @@
-# EvoUI
+# EvoUI — دهکده‌های پیکسلی (Pixel Villages)
 
-**EvoUI has two worlds.** The main screen is NanoPond: a direct port of
-[NanoPond](https://github.com/ppareit/NanoPond) 3.1.0 (Android), pinned at
-commit [`a291ca2`](https://github.com/ppareit/NanoPond/commit/a291ca2bdd8a5ee3e2f48381f497554a6a2b6511) —
-its virtual machine, 64-instruction genomes, toroidal pond, energy economy and colour projection,
-with a Persian interface.
-
-The second world, **دهکده‌ها (Villages)**, is new in 3.0 and written in **Rust**: a much bigger
-256×256 toroidal map inhabited by villages. Since 3.1 it is a living **pixel-art scene**:
-terrain tiles (water, grass, forest, mountain, sand), pixel houses with lineage-coloured
-roofs, watchtowers and palisades for defensive villages, fields, and animated stick-figure
-villagers (آدمک پیکسلی) — farmers, soldiers at battle flashes, settler caravans founding new
-villages, smoke over captured and dying villages. Pinch to zoom, drag to pan. Each village carries a behavioural genome
-(aggression, fertility, defence, expansion, mutation rate), harvests energy from its territory,
-grows, claims empty land, sends out settlers that **found daughter villages with mutated traits**,
-and **battles neighbouring villages** for contested cells. Lineages diverge through mutation, so
-the map fills with related-but-different cultures that fight whoever is adjacent. Open it from the
-⋮ menu → «دهکده‌ها (Rust)».
+**EvoUI is a pixel-art village world.** The app opens directly into the villages
+scene: a 256×256 toroidal map (edges wrap) inhabited by villages that mutate,
+found daughter villages and battle each other for land. The simulation core is
+written in **Rust**; the Android app (Jetpack Compose) renders it as a living
+pixel-art scene with a Persian interface.
 
 [![Android CI](https://github.com/Ahuracode/EvoUI/actions/workflows/android.yml/badge.svg)](https://github.com/Ahuracode/EvoUI/actions/workflows/android.yml)
 
@@ -34,38 +22,51 @@ adb install -r EvoUI-debug.apk
 Every push to `main` is built by GitHub Actions and attached to the release, so no local toolchain is
 needed to obtain the APK.
 
-## What the app does
+## The world
 
-- Runs the NanoPond VM: 16 opcodes (`ZERO … STOP`), register, tape pointer, loop stack, output buffer,
-  energy-driven execution, faulty execution and faulty copy.
-- Maintains a toroidal `Cell[][]` pond with `ID`, `parentID`, `lineage`, `generation`, `energy` and a
-  64-nibble genome.
-- Seeds energy and random genomes periodically, lets cells infect neighbours, KILL, SHARE and reproduce.
-- Colours every active cell from its own genome (`GENOME_PROJECTION`: k-mers → FNV → hue vector → Oklch),
-  exactly like NanoPond.
-- Renders with a `SurfaceView` game loop: black cells, grey canvas, cyan selection inset, pinch zoom
-  (1×–40×), one-finger pan.
-- Provides the two-sided drawer (Report / Detail), the report counters, the detail panel, the 5×5
-  neighbourhood preview and the hex genome editor with instruction keypad.
-- Play/Pause, Edit, Reset, Help, Feedback and About, matching the reference interaction model.
+- Each village carries a behavioural genome — aggression, fertility, defence,
+  expansion, mutation rate (all 0–1) — plus a Persian name, lineage and generation.
+- Every tick a village harvests energy from its territory's fertility, pays
+  upkeep, grows (or starves), expands into empty land, and its traits drift
+  slowly through mutation.
+- **Colonization:** when population and energy pass thresholds, 30% of the
+  village leaves as settlers and founds a daughter village on empty land; the
+  daughter inherits mutated traits and the parent's lineage.
+- **Battles:** villages attack neighbouring border cells. Force = frontier
+  population density × trait (aggression/defence) × luck; both sides bleed, the
+  winner captures the cell. A village with no land or almost no people goes
+  extinct and frees its territory.
+- Lineages diverge through mutation, so the map fills with related-but-different
+  cultures that fight whoever is adjacent.
 
-## Villages (Rust core)
+## Pixel-art scene
 
-- `rust/evoui-core` — the simulation, no dependencies, deterministic per seed.
-  Rules per tick: harvest energy from territory fertility, pay upkeep, grow (or starve),
-  expand into empty land, colonize when population and energy pass thresholds (30% of the
-  parent leaves as settlers; the daughter inherits mutated traits and the parent's lineage),
-  and battle border cells (force = frontier population density × trait × luck; both sides
-  bleed, the winner captures the cell). Villages with no land or almost no people go extinct
-  and free their territory. Slow trait drift keeps even long-lived villages mutating.
-- `rust/evoui-core/src/render.rs` — pixel-art renderer (terrain, houses, towers, fields,
-  stick figures, battle/settler/smoke events) to an RGB buffer and a dependency-free PNG
-  encoder; the core also exposes the terrain grid and a ring of recent visible events
-  (battle, capture, colonize, extinction) so renderers animate the real simulation.
-- `rust/evoui-jni` — JNI bridge (`cdylib`) exposing the world (owner/terrain grids, villages,
-  events, stats) to `dev.evoui.villages.VillageEngine`; the Compose screen
-  (`dev.evoui.villages.VillageActivity`) draws the same pixel sprites on a Canvas with
-  pinch zoom / pan, live stats and the largest villages.
+- Terrain tiles: water with waves, grass, pine forest, snow-capped mountains, sand.
+- Each village is a cluster of pixel houses with lineage-coloured roofs, lit
+  windows and doors; bigger villages have more and larger houses, defensive
+  villages get a stone watchtower with flag and a wooden palisade, and there
+  are crop fields.
+- Animated stick-figure villagers (آدمک پیکسلی): farmers and wanderers walk
+  around each village with moving legs, soldiers with swords fight at battle
+  flashes, settler caravans walk the dotted path to a daughter village, and
+  fire/smoke marks captured cells and extinct villages.
+- Pinch to zoom (whole map ↔ street level), drag to pan on the toroidal map;
+  the scene starts zoomed on the largest village. Pause / speed / new-world /
+  whole-map controls, live stats and the largest villages with their traits.
+
+## Code
+
+- `rust/evoui-core` — the simulation, no dependencies, deterministic per seed
+  (internal xoshiro256++ RNG). Also exposes the terrain grid and a ring of
+  recent visible events (battle, capture, colonize, extinction) so renderers
+  animate the real simulation, and `render.rs` draws the same pixel sprites to
+  an RGB buffer with a dependency-free PNG encoder.
+- `rust/evoui-jni` — JNI bridge (`cdylib`) exposing the world to
+  `dev.evoui.villages.VillageEngine`.
+- `app/src/main/java/dev/evoui/villages/VillageActivity.kt` — the launcher
+  activity and only screen: Compose Canvas pixel scene, pinch zoom / pan,
+  stats. If the native library is missing in a local build, the screen
+  explains instead of crashing.
 - Headless demo and tests:
 
 ```bash
@@ -75,64 +76,31 @@ cargo run --release -p evoui-core -- 1400 42 256 villages.png  # + pixel-art PNG
 ```
 
 - Android native build: CI installs the NDK and runs `tools/build-rust-android.sh`
-  (cargo-ndk, arm64-v8a + armeabi-v7a + x86_64 into `app/src/main/jniLibs/`), so release APKs
-  carry `libevoui_jni.so`. A local build without that step still runs NanoPond; the Villages
-  screen explains the missing library instead of crashing.
-
-## Parity
-
-The engine files are **byte-identical** to upstream. `./tools/verify-upstream-parity.sh` downloads the
-pinned commit and diffs them in CI; any drift fails the build.
-
-```
-app/src/main/java/be/ppareit/nanopond/core/{Cell.java, NanoPond.java, MTRandom.java,
-    Instruction.kt, GenomeFormat.kt, GenomeValidation.kt}
-app/src/main/java/be/ppareit/android/{GameLoopView.kt, Utils.kt}
-app/src/main/java/be/ppareit/nanopond/utils/CharSequenceUtil.kt
-```
-
-The upstream test suite (47 tests) is ported unchanged and runs on every build. Two additional tests seed
-`NanoPond.rg` and `Cell.rg` through reflection and hash every cell after 4 000 ticks, producing a
-digest (`f064e0f9…`) that locks the trajectory without touching the ported sources.
-
-Details, including every intentional difference: [docs/NANOPOND_PORT.md](docs/NANOPOND_PORT.md).
-
-## Localisation
-
-The interface is Persian. Only string literals and `strings.xml` were translated; layout geometry,
-navigation semantics, drawer sides, canvas geometry and interaction thresholds are untouched. Device
-layout direction still follows the system, so the pond canvas is never mirrored.
+  (cargo-ndk, arm64-v8a + armeabi-v7a + x86_64 into `app/src/main/jniLibs/`), so
+  release APKs carry `libevoui_jni.so`.
 
 ## Build
 
-JDK 17, Android SDK 37 (the project uses AGP 9.3.1, Kotlin 2.4.10 and Compose BOM 2026.08.00, matching
-upstream).
+JDK 17, Android SDK 37.
 
 ```bash
-./gradlew :app:testDebugUnitTest     # 49 JVM tests
 ./gradlew :app:assembleDebug         # app/build/outputs/apk/debug/
-./gradlew :app:assembleDebugAndroidTest
-./tools/verify-upstream-parity.sh    # requires network
+cd rust && cargo test --workspace    # simulation tests
 ```
+
+## History
+
+EvoUI 2.0–3.1 also contained a NanoPond port as the main screen with villages
+behind a menu. **3.2 removed NanoPond entirely** — code, tests, parity check
+and navigation — and the pixel villages became the whole app.
 
 ## Documentation
 
-- [docs/NANOPOND_PORT.md](docs/NANOPOND_PORT.md) — reference commit, file mapping, intentional differences
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — core, runtime, rendering and lifecycle
-- [docs/TESTING.md](docs/TESTING.md) — test inventory, determinism and parity verification
-- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — attribution and GPL obligations
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Rust core, JNI bridge, Compose scene
+- [docs/TESTING.md](docs/TESTING.md) — test inventory and how to run
+- [CHANGELOG.md](CHANGELOG.md)
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
 ## Licence
 
-GPL-3.0. The simulation code is derived from NanoPond by Pieter Pareit (GPL-3.0), whose VM descends from
-Thomas Abeel's Java port of Adam Ierymenko's C NanoPond; `MTRandom.java` is LGPL-2.1 by David Beaumont.
-Original copyright headers are preserved in every ported file. NanoPond's artwork is copyrighted by its
-author and is **not** included; EvoUI keeps its own launcher artwork.
-
-## Known limitations
-
-- Visual parity was verified structurally (same renderer, same geometry constants), not by pixel
-  comparison: no emulator/device was available in the development environment.
-- Persian translation covers all user-visible strings but not `res/raw/help.html`, which remains the
-  upstream English help text.
-- The app is a debug-signed sideload build, not a Play Store artefact.
+GPL-3.0 (`LICENSE`).

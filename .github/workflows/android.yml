@@ -42,10 +42,6 @@ jobs:
               || sudo ln -s "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
           fi
 
-      - name: Verify parity with upstream NanoPond
-        run: ./tools/verify-upstream-parity.sh
-
-
       - name: Rust village core tests
         run: |
           set -euo pipefail
@@ -120,7 +116,7 @@ jobs:
             gh release create "$TAG" EvoUI-debug.apk EvoUI-arm64-v8a.apk \
               --target main \
               --title "EvoUI ${VERSION}" \
-              --notes "EvoUI now runs the actual NanoPond simulation engine: the same 64-instruction genome, VM, cell model, energy economy, toroidal pond, colour projection and cell editor as NanoPond 3.1.0 (upstream commit a291ca2), with a Persian interface.
+              --notes "EvoUI is the pixel-art village world: villages with behavioural genomes mutate, found daughter villages and battle for land on a 256x256 toroidal map, simulated by a Rust core with animated pixel houses and stick-figure villagers. The app opens directly into the villages scene.
 
           EvoUI-debug.apk is the universal build; EvoUI-arm64-v8a.apk carries only the arm64-v8a slice.
           Sideload with \`adb install -r EvoUI-debug.apk\`. Package dev.evoui.debug, minSdk 27, targetSdk 37, no network permission."
@@ -136,7 +132,7 @@ jobs:
               --title "EvoUI ${VERSION} · arm64-v8a" \
               --notes "arm64-v8a build of EvoUI ${VERSION}, produced by GitHub Actions.
 
-          Contains only the lib/arm64-v8a slice (libandroidx.graphics.path.so and libdatastore_shared_counter.so). Use EvoUI-debug.apk on 32-bit or x86 devices.
+          Contains only the lib/arm64-v8a slice (including libevoui_jni.so, the Rust village core). Use EvoUI-debug.apk on 32-bit or x86 devices.
 
           Install: \`adb install -r EvoUI-arm64-v8a.apk\` (or open the file on the device).
           Package: dev.evoui.debug · minSdk 27 · targetSdk 37 · no network permission."
