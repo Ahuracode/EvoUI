@@ -1,5 +1,7 @@
 # EvoUI
 
+[![Android CI](https://github.com/Ahuracode/EvoUI/actions/workflows/android.yml/badge.svg)](https://github.com/Ahuracode/EvoUI/actions/workflows/android.yml)
+
 **An evolutionary, self-adaptive Android application.** Two phones with the same APK end up with different interfaces, because the interface itself is a genome and it evolves from each user's feedback.
 
 EvoUI is not a theme picker and not a simulation of evolution. It runs a real genetic algorithm over a structured, validated UI genome and renders the winning phenotype with Jetpack Compose. Every generation is persisted, every mutation is auditable, and every candidate is checked before it is allowed on screen.
@@ -11,6 +13,20 @@ Generation 7   Mono · amber · tabs · flat cards · compact · Search enabled
 ```
 
 Those rows are produced by the engine, not by a hard-coded script: they are three samples from a run whose seed and ratings are recorded.
+
+## Download and install
+
+GitHub Actions builds this repository on every push and attaches the APK to the release:
+
+**[Download EvoUI-debug.apk](https://github.com/Ahuracode/EvoUI/releases/latest/download/EvoUI-debug.apk)** (18 MB, `dev.evoui.debug`, minSdk 26)
+
+* Open the file on the phone and allow installation from this source, or
+* `adb install -r EvoUI-debug.apk`
+
+Nothing needs to be installed on your computer to get the APK: the build runs on GitHub's runners
+([workflow](.github/workflows/android.yml), [runs](https://github.com/Ahuracode/EvoUI/actions)). The same
+APK is also available as a workflow artifact (`evoui-debug-apk`) for 90 days per run. The debug build is
+signed with the CI debug key, so uninstall an earlier debug build if Android refuses to update it.
 
 ---
 
