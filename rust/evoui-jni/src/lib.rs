@@ -181,3 +181,57 @@ pub extern "system" fn Java_dev_evoui_villages_VillageEngine_nativeVillageNames(
     }
     array.into_raw()
 }
+
+/// Terrain kind per cell (0 water, 1 grass, 2 forest, 3 mountain, 4 sand).
+#[no_mangle]
+pub extern "system" fn Java_dev_evoui_villages_VillageEngine_nativeTerrainGrid(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jintArray {
+    let grid: Vec<i32> = match world_mut(handle) {
+        Some(world) => world.terrain_grid().iter().map(|&t| t as i32).collect(),
+        None => Vec::new(),
+    };
+    match env.new_int_array(grid.len() as jint) {
+        Ok(array) => {
+            let _ = env.set_int_array_region(&array, 0, &grid);
+            array.into_raw()
+        }
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+/// Recent visible events, 8 doubles each:
+/// [kind, tick, x, y, fromX, fromY, village, other]
+/// kind: 0 battle, 1 capture, 2 colonize, 3 extinction.
+#[no_mangle]
+pub extern "system" fn Java_dev_evoui_villages_VillageEngine_nativeEvents(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    max_age: jlong,
+) -> jdoubleArray {
+    let mut flat: Vec<f64> = Vec::new();
+    if let Some(world) = world_mut(handle) {
+        for e in world.recent_events(max_age.clamp(0, 100_000) as u64) {
+            flat.extend_from_slice(&[
+                e.kind as u8 as f64,
+                e.tick as f64,
+                e.x as f64,
+                e.y as f64,
+                e.from_x as f64,
+                e.from_y as f64,
+                e.village as f64,
+                e.other as f64,
+            ]);
+        }
+    }
+    match env.new_double_array(flat.len() as jint) {
+        Ok(array) => {
+            let _ = env.set_double_array_region(&array, 0, &flat);
+            array.into_raw()
+        }
+        Err(_) => std::ptr::null_mut(),
+    }
+}

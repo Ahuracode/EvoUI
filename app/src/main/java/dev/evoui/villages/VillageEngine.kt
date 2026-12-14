@@ -42,6 +42,14 @@ object VillageEngine {
 
     @JvmStatic
     external fun nativeVillageNames(handle: Long): Array<String>
+
+    /** Terrain kind per cell: 0 water, 1 grass, 2 forest, 3 mountain, 4 sand. */
+    @JvmStatic
+    external fun nativeTerrainGrid(handle: Long): IntArray
+
+    /** Recent events, 8 doubles each: [kind, tick, x, y, fromX, fromY, village, other]. */
+    @JvmStatic
+    external fun nativeEvents(handle: Long, maxAge: Long): DoubleArray
 }
 
 data class VillageInfo(
@@ -57,6 +65,8 @@ data class VillageInfo(
     val expansion: Double,
     val mutationRate: Double,
     val name: String,
+    val centerX: Double = 0.0,
+    val centerY: Double = 0.0,
 )
 
 data class VillageStats(
@@ -129,6 +139,30 @@ class VillageWorld(
                 expansion = flat[o + 9],
                 mutationRate = flat[o + 10],
                 name = names.getOrElse(i) { "" },
+                centerX = flat[o + 11],
+                centerY = flat[o + 12],
+            )
+        }
+    }
+
+    fun terrainGrid(): IntArray =
+        if (isOpen) VillageEngine.nativeTerrainGrid(handle) else IntArray(0)
+
+    fun events(maxAge: Long = 24): List<VillageEvent> {
+        if (!isOpen) return emptyList()
+        val flat = VillageEngine.nativeEvents(handle, maxAge)
+        val stride = 8
+        return (0 until flat.size / stride).map { i ->
+            val o = i * stride
+            VillageEvent(
+                kind = flat[o].toInt(),
+                tick = flat[o + 1].toLong(),
+                x = flat[o + 2],
+                y = flat[o + 3],
+                fromX = flat[o + 4],
+                fromY = flat[o + 5],
+                village = flat[o + 6].toInt(),
+                other = flat[o + 7].toInt(),
             )
         }
     }
@@ -140,3 +174,15 @@ class VillageWorld(
         }
     }
 }
+
+/** Visible world event for the pixel-art scene. kind: 0 battle, 1 capture, 2 colonize, 3 extinction. */
+data class VillageEvent(
+    val kind: Int,
+    val tick: Long,
+    val x: Double,
+    val y: Double,
+    val fromX: Double,
+    val fromY: Double,
+    val village: Int,
+    val other: Int,
+)

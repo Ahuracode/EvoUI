@@ -1,5 +1,7 @@
-//! Headless demo: `cargo run -p evoui-core -- [ticks] [seed] [size]`
+//! Headless demo: `cargo run -p evoui-core -- [ticks] [seed] [size] [png]`
 //! Prints periodic stats and a final ASCII map (letter = lineage).
+//! With a fourth argument ending in `.png`, also writes a pixel-art
+//! snapshot (terrain, pixel houses, stick-figure villagers, battles).
 
 use evoui_core::{Config, World};
 
@@ -58,4 +60,9 @@ fn main() {
         );
     }
     println!("state_hash = {:016x}", world.state_hash());
+    if let Some(path) = args.get(4).filter(|a| a.ends_with(".png")) {
+        let png = evoui_core::render::render_png_zoomed(&world, 12, 128);
+        std::fs::write(path, &png).expect("write png snapshot");
+        println!("pixel-art snapshot: {path} ({} bytes)", png.len());
+    }
 }

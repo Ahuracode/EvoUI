@@ -1,5 +1,31 @@
 # Changelog
 
+## 3.1.0 — Pixel-art villages (دهکدهٔ پیکسلی)
+
+* Villages screen is now a visual pixel-art scene instead of an abstract
+  coloured territory map: terrain tiles (water/grass/forest/mountain/sand),
+  pixel houses with lineage-coloured roofs (bigger village = more/bigger
+  houses), watchtowers and palisades for defensive villages, crop fields.
+* Animated stick-figure villagers (آدمک پیکسلی): farmers and wanderers around
+  each village, soldiers with swords at battle flashes, settler caravans
+  walking the dotted path to a daughter village, fire/smoke on captured
+  cells and smoke columns over extinct villages.
+* Pinch zoom (whole map ↔ street level) and drag pan on the toroidal map;
+  pause/speed/new-world controls and live stats kept.
+* Rust core: terrain grid (percentile thresholds from fertility), recent
+  visible-event ring (battle/capture/colonize/extinction), village houses/
+  centroid helpers, and `render.rs` — the same sprites rendered to a PNG
+  snapshot by the CLI demo (`cargo run -p evoui-core -- 1400 42 256 out.png`),
+  no external assets or dependencies. 12 Rust tests.
+* JNI/Kotlin: `nativeTerrainGrid` + `nativeEvents`; village centres now parsed.
+* NanoPond untouched.
+
+## 3.0.0 — Rust village world
+
+* Bigger 256×256 toroidal map; villages with behavioural genomes mutate,
+  found daughter villages and battle for land. Rust core + JNI bridge +
+  Compose screen, CI-built native library in the APKs.
+
 ## 2.0.0 — NanoPond
 
 * EvoUI now runs the actual NanoPond Android simulation, ported from NanoPond 3.1.0

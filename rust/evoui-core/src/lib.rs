@@ -12,6 +12,8 @@
 //! The simulation is fully deterministic for a given seed: the same seed
 //! always produces the same history (see [`World::state_hash`]).
 
+pub mod render;
+
 /// Deterministic RNG (xoshiro256++ seeded through splitmix64).
 #[derive(Clone, Debug)]
 pub struct Rng {
@@ -142,6 +144,38 @@ impl Village {
         self.cells.len()
     }
 
+    /// How many pixel houses the village cluster shows: grows with
+    /// population and territory, capped so huge villages stay readable.
+    pub fn houses(&self) -> usize {
+        let by_pop = (self.population / 260.0) as usize;
+        let by_land = self.cells.len() / 90;
+        (2 + by_pop + by_land).clamp(2, 26)
+    }
+
+    /// Territory centroid in map coordinates, unwrapped around the
+    /// founding centre so toroidal villages do not smear across the map.
+    pub fn centroid(&self, width: usize, height: usize) -> (f32, f32) {
+        if self.cells.is_empty() {
+            return (self.center.0 as f32, self.center.1 as f32);
+        }
+        let (cx, cy) = (self.center.0 as i32, self.center.1 as i32);
+        let (mut sx, mut sy) = (0i64, 0i64);
+        for &cell in &self.cells {
+            let (mut x, mut y) = ((cell % width) as i32, (cell / width) as i32);
+            if x - cx > width as i32 / 2 { x -= width as i32; }
+            if cx - x > width as i32 / 2 { x += width as i32; }
+            if y - cy > height as i32 / 2 { y -= height as i32; }
+            if cy - y > height as i32 / 2 { y += height as i32; }
+            sx += x as i64;
+            sy += y as i64;
+        }
+        let n = self.cells.len() as f32;
+        (
+            (sx as f32 / n).rem_euclid(width as f32),
+            (sy as f32 / n).rem_euclid(height as f32),
+        )
+    }
+
     /// Colour hue in [0, 1) derived from lineage, so kin look alike.
     pub fn hue(&self) -> f32 {
         let mut h = (self.lineage as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -183,6 +217,42 @@ pub struct Stats {
     pub claimed_cells: usize,
 }
 
+/// Terrain tile kinds, derived from land fertility at world creation.
+/// The numeric values are part of the JNI/rendering contract.
+pub mod terrain {
+    pub const WATER: u8 = 0;
+    pub const GRASS: u8 = 1;
+    pub const FOREST: u8 = 2;
+    pub const MOUNTAIN: u8 = 3;
+    pub const SAND: u8 = 4;
+}
+
+/// Something visible happened in the world. Renderers (Android pixel-art
+/// scene, CLI PNG) animate these: battle flashes, marching soldiers,
+/// settler caravans, smoke over a dying village.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventKind {
+    Battle = 0,
+    Capture = 1,
+    Colonize = 2,
+    Extinction = 3,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Event {
+    pub kind: EventKind,
+    pub tick: u64,
+    /// Where it happened (battle/capture cell, new village, dead village).
+    pub x: usize,
+    pub y: usize,
+    /// Origin for movement events (parent village centre for Colonize,
+    /// attacker centre for Battle); equal to (x, y) otherwise.
+    pub from_x: usize,
+    pub from_y: usize,
+    pub village: u32,
+    pub other: u32,
+}
+
 const EMPTY: u32 = u32::MAX;
 /// People one territory cell can support.
 const CAPACITY_PER_CELL: f32 = 12.0;
@@ -219,6 +289,10 @@ pub struct World {
     pos_in_owner: Vec<i32>,
     /// Static land fertility per cell in [0.2, 1.4].
     fertility: Vec<f32>,
+    /// Terrain kind per cell (see [`terrain`]).
+    terrain: Vec<u8>,
+    /// Recent visible events, oldest first, capped.
+    events: Vec<Event>,
     villages: Vec<Village>,
     stats: Stats,
 }
@@ -243,10 +317,40 @@ impl World {
                 }
             }
         }
+        // Terrain from fertility + deterministic speckle: dry lowlands are
+        // water/sand, rich land grows forest, the richest ridges are rock.
+        // Percentile thresholds: smoothing narrows the fertility range, so
+        // fixed cut-offs would make water/mountains vanish on some seeds.
+        let mut sorted = fertility.clone();
+        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let pct = |p: f32| sorted[((sorted.len() as f32 * p) as usize).min(sorted.len() - 1)];
+        let (water_t, sand_t, forest_t, mountain_t) = (pct(0.07), pct(0.13), pct(0.82), pct(0.94));
+        let terrain: Vec<u8> = fertility
+            .iter()
+            .enumerate()
+            .map(|(i, &f)| {
+                let mut h = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ config.seed;
+                h ^= h >> 29;
+                let speckle = (h % 100) as f32 / 100.0;
+                if f <= water_t {
+                    terrain::WATER
+                } else if f <= sand_t {
+                    terrain::SAND
+                } else if f >= mountain_t && speckle < 0.8 {
+                    terrain::MOUNTAIN
+                } else if f >= forest_t && speckle < 0.85 {
+                    terrain::FOREST
+                } else {
+                    terrain::GRASS
+                }
+            })
+            .collect();
         let mut world = World {
             owner: vec![EMPTY; n],
             pos_in_owner: vec![-1; n],
             fertility,
+            terrain,
+            events: Vec::new(),
             villages: Vec::new(),
             stats: Stats::default(),
             rng,
@@ -284,6 +388,29 @@ impl World {
             .iter()
             .map(|&o| if o == EMPTY { -1 } else { o as i32 })
             .collect()
+    }
+
+    /// Terrain kind per cell, row-major (see [`terrain`]).
+    pub fn terrain_grid(&self) -> &[u8] {
+        &self.terrain
+    }
+
+    /// Land fertility per cell in [0.2, 1.4], row-major.
+    pub fn fertility_grid(&self) -> &[f32] {
+        &self.fertility
+    }
+
+    /// Visible events from the last `max_age` ticks, oldest first.
+    pub fn recent_events(&self, max_age: u64) -> Vec<Event> {
+        let since = self.stats.tick.saturating_sub(max_age);
+        self.events.iter().copied().filter(|e| e.tick >= since).collect()
+    }
+
+    fn push_event(&mut self, event: Event) {
+        self.events.push(event);
+        if self.events.len() > 2048 {
+            self.events.drain(..1024);
+        }
     }
 
     fn idx(&self, x: usize, y: usize) -> usize {
@@ -491,7 +618,18 @@ impl World {
                     v.population -= settlers;
                     v.energy -= COLONIZE_ENERGY;
                 }
-                self.found_village(x, y, Some(id), child_traits, settlers, 300.0);
+                let (px, py) = self.villages[id as usize].center;
+                let child = self.found_village(x, y, Some(id), child_traits, settlers, 300.0);
+                self.push_event(Event {
+                    kind: EventKind::Colonize,
+                    tick: self.stats.tick,
+                    x,
+                    y,
+                    from_x: px,
+                    from_y: py,
+                    village: child,
+                    other: id,
+                });
             }
         }
 
@@ -546,6 +684,19 @@ impl World {
             return false;
         }
         self.stats.battles += 1;
+        {
+            let (ax, ay) = self.villages[attacker as usize].center;
+            self.push_event(Event {
+                kind: EventKind::Battle,
+                tick: self.stats.tick,
+                x: cell % self.config.width,
+                y: cell / self.config.width,
+                from_x: ax,
+                from_y: ay,
+                village: attacker,
+                other: defender,
+            });
+        }
         let (a_pop, a_agg, a_cells) = {
             let v = &self.villages[attacker as usize];
             (v.population, v.traits.aggression, v.cells.len().max(1) as f32)
@@ -567,6 +718,17 @@ impl World {
         if a_force > d_force {
             self.claim(attacker, cell);
             self.stats.cells_captured += 1;
+            let (ax, ay) = self.villages[attacker as usize].center;
+            self.push_event(Event {
+                kind: EventKind::Capture,
+                tick: self.stats.tick,
+                x: cell % self.config.width,
+                y: cell / self.config.width,
+                from_x: ax,
+                from_y: ay,
+                village: attacker,
+                other: defender,
+            });
             self.check_extinct(defender);
         }
         true
@@ -585,6 +747,17 @@ impl World {
             v.population = 0.0;
             v.alive = false;
             self.stats.extinctions += 1;
+            let (cx, cy) = self.villages[id as usize].center;
+            self.push_event(Event {
+                kind: EventKind::Extinction,
+                tick: self.stats.tick,
+                x: cx,
+                y: cy,
+                from_x: cx,
+                from_y: cy,
+                village: id,
+                other: id,
+            });
             true
         } else {
             false

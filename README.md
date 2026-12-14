@@ -7,7 +7,11 @@ its virtual machine, 64-instruction genomes, toroidal pond, energy economy and c
 with a Persian interface.
 
 The second world, **دهکده‌ها (Villages)**, is new in 3.0 and written in **Rust**: a much bigger
-256×256 toroidal map inhabited by villages. Each village carries a behavioural genome
+256×256 toroidal map inhabited by villages. Since 3.1 it is a living **pixel-art scene**:
+terrain tiles (water, grass, forest, mountain, sand), pixel houses with lineage-coloured
+roofs, watchtowers and palisades for defensive villages, fields, and animated stick-figure
+villagers (آدمک پیکسلی) — farmers, soldiers at battle flashes, settler caravans founding new
+villages, smoke over captured and dying villages. Pinch to zoom, drag to pan. Each village carries a behavioural genome
 (aggression, fertility, defence, expansion, mutation rate), harvests energy from its territory,
 grows, claims empty land, sends out settlers that **found daughter villages with mutated traits**,
 and **battles neighbouring villages** for contested cells. Lineages diverge through mutation, so
@@ -54,16 +58,20 @@ needed to obtain the APK.
   and battle border cells (force = frontier population density × trait × luck; both sides
   bleed, the winner captures the cell). Villages with no land or almost no people go extinct
   and free their territory. Slow trait drift keeps even long-lived villages mutating.
-- `rust/evoui-jni` — JNI bridge (`cdylib`) exposing the world to
-  `dev.evoui.villages.VillageEngine`; the Compose screen
-  (`dev.evoui.villages.VillageActivity`) renders the owner grid coloured by lineage with
-  live stats and the largest villages.
+- `rust/evoui-core/src/render.rs` — pixel-art renderer (terrain, houses, towers, fields,
+  stick figures, battle/settler/smoke events) to an RGB buffer and a dependency-free PNG
+  encoder; the core also exposes the terrain grid and a ring of recent visible events
+  (battle, capture, colonize, extinction) so renderers animate the real simulation.
+- `rust/evoui-jni` — JNI bridge (`cdylib`) exposing the world (owner/terrain grids, villages,
+  events, stats) to `dev.evoui.villages.VillageEngine`; the Compose screen
+  (`dev.evoui.villages.VillageActivity`) draws the same pixel sprites on a Canvas with
+  pinch zoom / pan, live stats and the largest villages.
 - Headless demo and tests:
 
 ```bash
 cd rust
 cargo test --workspace                    # mutation, colonization, battles, determinism, wrap
-cargo run --release -p evoui-core -- 3000 42 256   # ticks, seed, map size -> stats + ASCII map
+cargo run --release -p evoui-core -- 1400 42 256 villages.png  # + pixel-art PNG snapshot
 ```
 
 - Android native build: CI installs the NDK and runs `tools/build-rust-android.sh`
