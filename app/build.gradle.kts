@@ -53,6 +53,18 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
+
+    // EvoUI ships no native code today, but the release artefacts are still split so
+    // that an arm64-v8a device gets an explicitly labelled APK. Adding native code
+    // later (e.g. a JNI fitness kernel) will then ship only the arm64 slice.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a")
+            isUniversalApk = true
+        }
+    }
 }
 
 ksp {

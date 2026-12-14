@@ -44,11 +44,33 @@ jobs:
       - name: Compile instrumented tests
         run: ./gradlew :app:assembleDebugAndroidTest --stacktrace
 
-      - name: Upload APK artifact
+      - name: Collect artefacts
+        run: |
+          set -euo pipefail
+          DIR=app/build/outputs/apk/debug
+          ls -l "$DIR"
+          UNIVERSAL="$DIR/app-universal-debug.apk"
+          ABI="$DIR/app-arm64-v8a-debug.apk"
+          [ -f "$UNIVERSAL" ] || UNIVERSAL="$DIR/app-debug.apk"
+          # EvoUI ships no native code, so the arm64 APK is the same bytecode; the split
+          # exists so the download is explicitly labelled for arm64-v8a devices and so a
+          # future native slice only ships where it is needed.
+          [ -f "$ABI" ] || ABI="$UNIVERSAL"
+          cp "$UNIVERSAL" EvoUI-debug.apk
+          cp "$ABI" EvoUI-arm64-v8a.apk
+          echo "ABI of the arm64 asset:"
+          "$ANDROID_HOME"/build-tools/35.0.0/aapt2 dump badging EvoUI-arm64-v8a.apk 2>/dev/null | grep -E "^(package|sdkVersion|targetSdkVersion|native-code)" || true
+          echo "Native libraries inside the arm64 APK:"
+          unzip -l EvoUI-arm64-v8a.apk | grep -E '\.so$' || echo "none (pure Kotlin/JVM application)"
+          sha256sum EvoUI-debug.apk EvoUI-arm64-v8a.apk
+
+      - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
           name: evoui-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            EvoUI-debug.apk
+            EvoUI-arm64-v8a.apk
 
       - name: Upload test reports
         if: always()
@@ -60,22 +82,37 @@ jobs:
             app/build/reports/tests/
           if-no-files-found: ignore
 
-      # A public, always-current download: https://github.com/Ahuracode/EvoUI/releases
-      - name: Publish APK to release
+      - name: Publish releases
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          cp app/build/outputs/apk/debug/app-debug.apk EvoUI-debug.apk
+
+          # 1. Main release: keeps the stable "latest" download link working.
           if gh release view v1.0.0 > /dev/null 2>&1; then
-            gh release upload v1.0.0 EvoUI-debug.apk --clobber
+            gh release upload v1.0.0 EvoUI-debug.apk EvoUI-arm64-v8a.apk --clobber
           else
-            gh release create v1.0.0 EvoUI-debug.apk \
+            gh release create v1.0.0 EvoUI-debug.apk EvoUI-arm64-v8a.apk \
               --target main \
               --title "EvoUI 1.0.0" \
-              --notes "Installable debug APK, built automatically by GitHub Actions from the latest main.
+              --notes "Installable debug APK, built by GitHub Actions from main.
+          EvoUI-debug.apk is the universal build; EvoUI-arm64-v8a.apk is the arm64-v8a artefact.
+          Sideload with \`adb install -r EvoUI-debug.apk\`. Package dev.evoui.debug, minSdk 26, targetSdk 35, no network permission."
+          fi
 
-          Sideload it with \`adb install -r EvoUI-debug.apk\` (or open the file on the device).
-          Package: \`dev.evoui.debug\` · minSdk 26 · targetSdk 35. No network permission, no account."
+          # 2. Dedicated arm64-v8a release. --latest=false keeps "releases/latest" on v1.0.0.
+          if gh release view v1.0.0-arm64-v8a > /dev/null 2>&1; then
+            gh release upload v1.0.0-arm64-v8a EvoUI-arm64-v8a.apk --clobber
+          else
+            gh release create v1.0.0-arm64-v8a EvoUI-arm64-v8a.apk \
+              --target main \
+              --latest=false \
+              --title "EvoUI 1.0.0 · arm64-v8a" \
+              --notes "arm64-v8a build of EvoUI 1.0.0, produced by GitHub Actions.
+
+          EvoUI contains no native libraries, so this APK is ABI independent and runs on arm64-v8a, armeabi-v7a and x86_64 devices alike; the arm64 asset exists so the download is unambiguous on modern phones and so a future native slice ships only for arm64.
+
+          Install: \`adb install -r EvoUI-arm64-v8a.apk\` (or open the file on the device).
+          Package: dev.evoui.debug · minSdk 26 · targetSdk 35 · no network permission."
           fi
