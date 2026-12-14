@@ -53,6 +53,13 @@ needed to obtain the APK.
 - Pinch to zoom (whole map ↔ street level), drag to pan on the toroidal map;
   the scene starts zoomed on the largest village. Pause / speed / new-world /
   whole-map controls, live stats and the largest villages with their traits.
+- Layout follows pixel village / city-builder games (Stardew Valley,
+  Townscaper, Age of Empires, RimWorld): houses on a spaced grid around a
+  central plaza with a well, dirt paths to doors, fields outside, walls on
+  the perimeter, trees kept clear of villages, door-height villagers —
+  proportionate sizes, no overlaps, nothing messy. UI panels are fixed with
+  solid backgrounds and the scene is clipped to its own box, so sprites
+  never draw over the description or buttons.
 
 ## Code
 

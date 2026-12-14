@@ -7,6 +7,17 @@
 * NanoPond removed entirely: activity, GUI, core engine, tests, resources,
   upstream-parity CI step and docs. No menu entry, no dead code.
 * Namespace is now `dev.evoui`; README rewritten — EvoUI is the village world.
+* Layout fixed: fixed panels (header / scene / controls / stats) with solid
+  backgrounds; the scene is hard-clipped to its box and can never draw over
+  the description, speed or other buttons. No scrolling page.
+* Visual quality + design pass using pixel village games as reference
+  (Stardew Valley tile clarity, Townscaper-like organized placement,
+  Age of Empires proportions, RimWorld readability): houses on a spaced
+  grid around a central plaza with a well, dirt paths to doors, fields
+  outside, walls on the perimeter, trees kept clear of villages,
+  door-height stick figures, detailed shaded sprites (chimney, timber,
+  outlines, contact shadows), crisp nearest-neighbour pixels at all zooms,
+  subtle territory tint. Same layout in the Rust PNG renderer.
 
 ## 3.1.0 — Pixel-art villages (دهکدهٔ پیکسلی)
 

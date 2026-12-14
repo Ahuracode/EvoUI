@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -32,10 +34,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
@@ -46,6 +50,8 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.round
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -99,68 +105,93 @@ private fun prand(seed: Long): Float =
 
 // --- Pixel sprites (same patterns as rust/evoui-core/src/render.rs) --------
 
+// Detailed sprites v2 (design reference: pixel village games — Stardew
+// Valley tile clarity, Age of Empires proportions, RimWorld silhouettes).
+// R = roof, r = roof shade, C = chimney, W = wall, w = wall shade,
+// T = timber, D = door, Y = lit window, O = outline.
 private val HOUSE = listOf(
-    "....RRR....",
-    "..RRRRRRR..",
-    ".RRRRRRRRR.",
-    "RRRRRRRRRRR",
-    ".WWWWWWWWW.",
-    ".WWYWWWYWW.",
-    ".WWWWWWWWW.",
-    ".WWWWDDDWW.",
-    ".WWWWDDDWW.",
+    ".....OOO.....",
+    "....ORRR.....",
+    "...ORRRRRC...",
+    "..ORRRRRRC...",
+    ".ORRRRRRRRrO.",
+    "ORRRRRRRRRRrO",
+    ".OWWWWWWWWwO.",
+    ".OWYWWWWWYwO.",
+    ".OWWWWTWWWwO.",
+    ".OTWWDDDWTwO.",
+    ".OWWWDDDWwwO.",
 )
 
+// Stone watchtower. F = lineage flag, S = stone, s = stone shade.
 private val TOWER = listOf(
-    "...FF...",
-    "...FF...",
-    "..SSSS..",
-    ".SSSSSS.",
-    ".SWSWSS.",
-    ".SSSSSS.",
-    ".SSDDSS.",
-    ".SSDDSS.",
-    ".SSSSSS.",
-    "SSSSSSSS",
+    "....FFF...",
+    "....FF....",
+    "....F.....",
+    "..OOOOOO..",
+    ".OSSSSSsO.",
+    ".OSWSSWsO.",
+    ".OSSSSSsO.",
+    "..OSSSsO..",
+    "..OSDDsO..",
+    "..OSDDsO..",
+    ".OSSSSSsO.",
+    "OSSSSSSSsO",
 )
 
+// Stick figure (آدمک) walking poses. H = skin, h = hair, B = shirt,
+// b = belt, L = legs, S = shoes. Height is ~door height of a house.
 private val FIGURE_A = listOf(
-    ".HHH.",
+    ".hhh.",
     ".HHH.",
     "..B..",
     ".BBB.",
     "B.B.B",
-    "..B..",
+    "..b..",
     ".L.L.",
-    "L...L",
+    "S...S",
 )
 
 private val FIGURE_B = listOf(
-    ".HHH.",
+    ".hhh.",
     ".HHH.",
     "..B..",
     ".BBB.",
     ".B.B.",
-    "..B..",
+    "..b..",
     "..L..",
-    ".L.L.",
+    ".S.S.",
 )
 
+// Layered pine. G/g = foliage light/shade, T = trunk.
 private val TREE = listOf(
     "...G...",
     "..GGG..",
-    ".GGGGG.",
-    "GGGGGGG",
-    ".GGGGG.",
+    ".GGGGg.",
+    "..GGG..",
+    ".GGGGg.",
+    "GGGGGgg",
+    "...T...",
     "...T...",
 )
 
 private val PEAK = listOf(
-    "....WW....",
-    "...WWWW...",
-    "..MMMMMM..",
-    ".MMMMMMMM.",
-    "MMMMMMMMMM",
+    ".....WW.....",
+    "....WWWW....",
+    "...WWMMWW...",
+    "..MMMMMMm...",
+    ".MMMMMMMmm..",
+    "MMMMMMMMMmm.",
+)
+
+// Village well at the plaza centre. S = stone, W = water, R = little roof.
+private val WELL = listOf(
+    ".RRRRR.",
+    "RRRRRRR",
+    ".T...T.",
+    ".SSSSS.",
+    ".SWWWS.",
+    ".SSSSS.",
 )
 
 private fun DrawScope.sprite(
@@ -173,7 +204,12 @@ private fun DrawScope.sprite(
     pattern.forEachIndexed { row, line ->
         line.forEachIndexed { col, ch ->
             val color = palette[ch] ?: return@forEachIndexed
-            drawRect(color, Offset(x + col * px, y + row * px), Size(px + 0.5f, px + 0.5f))
+            // Crisp pixels: snapped origin, exact pixel size, no bleed.
+            drawRect(
+                color,
+                Offset(round(x + col * px), round(y + row * px)),
+                Size(max(1f, round(px)), max(1f, round(px))),
+            )
         }
     }
 }
@@ -181,7 +217,7 @@ private fun DrawScope.sprite(
 private fun DrawScope.figure(x: Float, y: Float, px: Float, shirt: Color, poseB: Boolean, sword: Boolean) {
     sprite(
         if (poseB) FIGURE_B else FIGURE_A,
-        mapOf('H' to Color(0xFFF0C8A0), 'B' to shirt, 'L' to Color(0xFF2D2D46)),
+        mapOf('H' to Color(0xFFF0C8A0), 'h' to Color(0xFF4A3220), 'B' to shirt, 'b' to Color(0xFF5A3C23), 'L' to Color(0xFF2D2D46), 'S' to Color(0xFF1E1E2A)),
         x, y, px,
     )
     if (sword) {
@@ -255,24 +291,36 @@ private fun VillageScreen() {
         snapshot.villages.sortedByDescending { it.territory }.take(8)
     }
 
+    // Fixed layout, no scrolling page: header panel, scene (clipped to its
+    // own box), control bar, stats panel, largest villages. Panels have
+    // solid backgrounds and the canvas can never draw over them.
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .background(Color(0xFFF3EFE4))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("دهکده‌ها", style = MaterialTheme.typography.headlineMedium)
-        Text(
-            "دنیای پیکسلی دهکده‌ها روی نقشهٔ ۲۵۶×۲۵۶: خانه‌های پیکسلی با سقف رنگ دودمان، " +
-                "آدمک‌ها در دهکده و مزرعه، سربازها در نبرد و مهاجرها در راه ساختن دهکدهٔ تازه. " +
-                "با دو انگشت زوم کن و با کشیدن نقشه را جابه‌جا کن.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        Surface(
+            color = Color(0xFFFFFCF2),
+            shape = RoundedCornerShape(12.dp),
+            shadowElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Text("دهکده‌ها", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "دنیای پیکسلی دهکده‌ها روی نقشهٔ ۲۵۶×۲۵۶؛ با دو انگشت زوم کن و با کشیدن جابه‌جا شو.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f)
+                .weight(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .border(2.dp, Color(0xFF8A7A5C), RoundedCornerShape(12.dp))
                 .background(Color(0xFF346EBE)),
         ) {
             Canvas(
@@ -293,7 +341,7 @@ private fun VillageScreen() {
                         }
                     },
             ) {
-                val fit = size.width / world.width
+                val fit = min(size.width, size.height) / world.width
                 val cell = fit * zoom
                 // Centre on the largest village the first time we know the size.
                 val cam = offset ?: run {
@@ -302,38 +350,55 @@ private fun VillageScreen() {
                     val cy = (biggest?.centerY ?: 128.0).toFloat()
                     Offset(size.width / 2 - cx * cell, size.height / 2 - cy * cell)
                 }
-                drawScene(world, terrain, snapshot, cell, cam, anim)
+                // Hard clip: sprites live inside the scene box only.
+                clipRect { drawScene(world, terrain, snapshot, cell, cam, anim) }
             }
         }
-        Text(
-            "تیک ${stats.tick} · دهکدهٔ زنده ${stats.alive} · ساخته‌شده ${stats.founded} · " +
-                "نبرد ${stats.battles} · زمین گرفته‌شده ${stats.captured} · " +
-                "نابودشده ${stats.extinctions} · جمعیت ${"%,.0f".format(stats.population)}",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { running = !running }) {
-                Text(if (running) "توقف" else "ادامه")
+        Surface(
+            color = Color(0xFFFFFCF2),
+            shape = RoundedCornerShape(12.dp),
+            shadowElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
+                    Button(onClick = { running = !running }) {
+                        Text(if (running) "توقف" else "ادامه")
+                    }
+                    OutlinedButton(onClick = { speed = if (speed >= 32) 1 else speed * 2 }) {
+                        Text("سرعت ×$speed")
+                    }
+                    OutlinedButton(onClick = { seed = System.nanoTime() }) {
+                        Text("جهان تازه")
+                    }
+                    OutlinedButton(onClick = { zoom = 1f; offset = Offset.Zero }) {
+                        Text("کل نقشه")
+                    }
+                }
+                Text(
+                    "تیک ${stats.tick} · دهکدهٔ زنده ${stats.alive} · ساخته‌شده ${stats.founded} · " +
+                        "نبرد ${stats.battles} · زمین گرفته‌شده ${stats.captured} · " +
+                        "نابودشده ${stats.extinctions} · جمعیت ${"%,.0f".format(stats.population)}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text("بزرگ‌ترین دهکده‌ها", style = MaterialTheme.typography.titleSmall)
+                top.take(4).forEach { v ->
+                    Text(
+                        "${v.name} · نسل ${v.generation} · جمعیت ${"%,.0f".format(v.population)} · " +
+                            "زمین ${v.territory} · جنگاوری ${"%.2f".format(v.aggression)} · " +
+                            "باروری ${"%.2f".format(v.fertility)} · دفاع ${"%.2f".format(v.defense)} · " +
+                            "جهش ${"%.2f".format(v.mutationRate)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                    )
+                }
             }
-            OutlinedButton(onClick = { speed = if (speed >= 32) 1 else speed * 2 }) {
-                Text("سرعت ×$speed")
-            }
-            OutlinedButton(onClick = { seed = System.nanoTime() }) {
-                Text("جهان تازه")
-            }
-            OutlinedButton(onClick = { zoom = 1f; offset = Offset.Zero }) {
-                Text("کل نقشه")
-            }
-        }
-        Text("بزرگ‌ترین دهکده‌ها", style = MaterialTheme.typography.titleMedium)
-        top.forEach { v ->
-            Text(
-                "${v.name} · نسل ${v.generation} · جمعیت ${"%,.0f".format(v.population)} · " +
-                    "زمین ${v.territory} · جنگاوری ${"%.2f".format(v.aggression)} · " +
-                    "باروری ${"%.2f".format(v.fertility)} · دفاع ${"%.2f".format(v.defense)} · " +
-                    "جهش ${"%.2f".format(v.mutationRate)}",
-                style = MaterialTheme.typography.bodySmall,
-            )
         }
     }
 }
@@ -349,6 +414,18 @@ private fun DrawScope.drawScene(
     val w = world.width
     val h = world.height
     val byId = snap.villages.associateBy { it.id }
+    // Cells near a village centre stay clear of trees/peaks so houses,
+    // plaza and paths are never covered (pixel-village readability rule).
+    val nearVillage = BooleanArray(w * h)
+    for (v in snap.villages) {
+        val r = (max(2.2f, sqrt(v.territory / PI.toFloat()) * 0.62f) + 1.6f).toInt()
+        val cx = v.centerX.toInt(); val cy = v.centerY.toInt()
+        for (dy in -r..r) for (dx in -r..r) {
+            if (dx * dx + dy * dy <= r * r) {
+                nearVillage[(((cy + dy) % h + h) % h) * w + ((cx + dx) % w + w) % w] = true
+            }
+        }
+    }
     fun screenX(mx: Float) = cam.x + mx * cell
     fun screenY(my: Float) = cam.y + my * cell
 
@@ -370,17 +447,17 @@ private fun DrawScope.drawScene(
                 4 -> Color(0xFFE2CD96) // sand
                 2 -> Color(0xFF40823E) // forest
                 3 -> Color(0xFF807E84) // mountain
-                else -> if (hash % 3L == 0L) Color(0xFF6FB457) else Color(0xFF7CBC5E) // grass
+                else -> if (hash2(mx / 3, my / 3, 7) % 3L == 0L) Color(0xFF6FB457) else Color(0xFF7CBC5E) // grass patches
             }
             val sx = screenX(gx.toFloat())
             val sy = screenY(gy.toFloat())
-            drawRect(base, Offset(sx, sy), Size(cell + 0.5f, cell + 0.5f))
+            drawRect(base, Offset(round(sx), round(sy)), Size(max(1f, round(cell)), max(1f, round(cell))))
             val owner = snap.owner[i]
             if (owner >= 0) {
                 byId[owner]?.let { v ->
                     drawRect(
-                        hslColor(v.hue, 0.7f, 0.5f, alpha = 0.16f),
-                        Offset(sx, sy), Size(cell + 0.5f, cell + 0.5f),
+                        hslColor(v.hue, 0.65f, 0.5f, alpha = 0.10f),
+                        Offset(round(sx), round(sy)), Size(max(1f, round(cell)), max(1f, round(cell))),
                     )
                 }
             }
@@ -390,12 +467,16 @@ private fun DrawScope.drawScene(
                     0 -> if (hash % 5L == 0L) {
                         drawRect(Color(0xFF78B4EB), Offset(sx + px, sy + cell / 2), Size(cell - 2 * px, px))
                     }
-                    2 -> if (hash % 3L != 0L) {
-                        sprite(TREE, mapOf('G' to Color(0xFF22602C), 'T' to Color(0xFF604024)),
-                            sx - px, sy - 2 * px, px)
+                    2 -> if (hash % 3L != 0L && !nearVillage[i]) {
+                        val tp = max(1f, cell * 0.17f)
+                        sprite(TREE, mapOf('G' to Color(0xFF2E7D3A), 'g' to Color(0xFF1F5C2A), 'T' to Color(0xFF604024)),
+                            sx + cell / 2 - 3 * tp, sy + cell - 8 * tp, tp)
                     }
-                    3 -> sprite(PEAK, mapOf('W' to Color(0xFFF5F8FC), 'M' to Color(0xFF69676F)),
-                        sx - 2 * px, sy, px)
+                    3 -> if (!nearVillage[i]) {
+                        val pp = max(1f, cell * 0.11f)
+                        sprite(PEAK, mapOf('W' to Color(0xFFF5F8FC), 'M' to Color(0xFF7A7882), 'm' to Color(0xFF5C5A64)),
+                            sx + cell / 2 - 6 * pp, sy + cell - 6 * pp, pp)
+                    }
                     1 -> {
                         if (owner >= 0 && hash % 6L == 0L) {
                             // Field with crop rows.
@@ -427,7 +508,12 @@ private fun DrawScope.drawScene(
 
     if (cell < 3.5f) return // whole-map view: terrain + tint is enough
 
-    // --- villages: houses, tower, palisade, stick-figure villagers ----------
+    // --- villages: organized pixel-village layout ----------------------------
+    // Design rules borrowed from pixel village / city-builder games
+    // (Stardew Valley, Townscaper, Age of Empires, RimWorld): houses sit on
+    // a spaced grid around a central plaza with a well, dirt paths connect
+    // plaza to doors, fields ring the outside, walls form the perimeter,
+    // villagers are door-height and walk the plaza/paths, nothing overlaps.
     val sorted = snap.villages.sortedBy { it.territory }
     for (wrapY in -1..1) for (wrapX in -1..1) {
         for (v in sorted) {
@@ -435,67 +521,128 @@ private fun DrawScope.drawScene(
             val cy = v.centerY.toFloat() + wrapY * h
             val scx = screenX(cx)
             val scy = screenY(cy)
-            val radius = max(2.2f, sqrt(v.territory / PI.toFloat()) * 0.62f)
-            val margin = (radius + 4f) * cell
+            val radius = max(2.6f, sqrt(v.territory / PI.toFloat()) * 0.62f)
+            val margin = (radius + 5f) * cell
             if (scx < -margin || scx > size.width + margin ||
                 scy < -margin || scy > size.height + margin
             ) continue
 
             val roof = hslColor(v.hue, 0.72f, 0.45f)
+            val roofShade = hslColor(v.hue, 0.72f, 0.33f)
             val shirt = hslColor(v.hue, 0.75f, 0.38f)
-            val houses = (2 + (v.population / 260).toInt() + v.territory / 90).coerceIn(2, 26)
-            val housePx = cell * 0.16f * if (v.population > 4000) 1.5f else 1f
-            for (hi in 0 until houses) {
-                val t = hi.toFloat() / max(1, houses)
-                val angle = hi * 2.39996f + prand(v.id.toLong()) * 6.28f
-                val r = radius * sqrt(t)
-                val hx = scx + cos(angle) * r * cell
-                val hy = scy + sin(angle) * r * 0.8f * cell
+
+            // House slots on a spaced grid around the plaza (no overlap:
+            // 3.0-cell columns, 2.7-cell rows, house is 2.6×2.2 cells).
+            val slots = mutableListOf<Pair<Float, Float>>()
+            val gridR = (radius / 2.7f).toInt() + 1
+            for (gy in -gridR..gridR) for (gx in -gridR..gridR) {
+                if (gx == 0 && gy == 0) continue // plaza
+                val dx = gx * 3.0f + (prand(v.id.toLong() * 131 + gx * 17 + gy * 41) - 0.5f) * 0.5f
+                val dy = gy * 2.7f + (prand(v.id.toLong() * 197 + gx * 29 + gy * 13) - 0.5f) * 0.4f
+                if (sqrt(dx * dx + dy * dy) <= radius + 1.2f) slots.add(dx to dy)
+            }
+            slots.sortBy { it.first * it.first + it.second * it.second }
+            val houses = min((2 + (v.population / 260).toInt() + v.territory / 90).coerceIn(2, 26), slots.size)
+            val placed = slots.take(houses).sortedBy { it.second }
+
+            // Dirt plaza + paths to each door (drawn under everything).
+            val plazaR = 1.35f * cell
+            drawCircle(Color(0xFFC9A86A), plazaR, Offset(scx, scy))
+            drawCircle(Color(0xFFB8945A), plazaR * 0.72f, Offset(scx, scy))
+            for ((dx, dy) in placed) {
+                val hx = scx + dx * cell
+                val hy = scy + dy * cell
+                val pw = max(2f, cell * 0.42f)
+                // L-shaped path: horizontal from plaza, then vertical to door.
+                drawRect(Color(0xFFC9A86A),
+                    Offset(min(scx, hx) - pw / 2, scy - pw / 2),
+                    Size(abs(hx - scx) + pw, pw))
+                drawRect(Color(0xFFC9A86A),
+                    Offset(hx - pw / 2, min(scy, hy) - pw / 2),
+                    Size(pw, abs(hy - scy) + pw))
+            }
+
+            // Fields outside the house ring.
+            val fieldCount = (v.territory / 70).coerceIn(0, 6)
+            for (fi in 0 until fieldCount) {
+                val a = prand(v.id.toLong() * 733 + fi * 37) * (2 * PI).toFloat()
+                val fr = radius + 1.8f
+                val fx = scx + cos(a) * fr * cell
+                val fy = scy + sin(a) * fr * 0.85f * cell
+                val fw = 2.0f * cell; val fh = 1.3f * cell
+                drawRect(Color(0xFF8A6A3C), Offset(fx - fw / 2, fy - fh / 2), Size(fw, fh))
+                for (row in 0..3) {
+                    drawRect(Color(0xFFD6BA4A),
+                        Offset(fx - fw / 2 + 2f, fy - fh / 2 + (row + 0.5f) * fh / 4),
+                        Size(fw - 4f, max(1.5f, cell * 0.12f)))
+                }
+            }
+
+            // Houses with soft shadow, painter-sorted by row.
+            val housePx = max(1f, cell * 0.20f)
+            for ((dx, dy) in placed) {
+                val hx = scx + dx * cell
+                val hy = scy + dy * cell
+                drawRect(Color(0, 0, 0, 46),
+                    Offset(hx - 6 * housePx, hy + 0.4f * housePx),
+                    Size(13 * housePx, 1.6f * housePx))
                 sprite(
                     HOUSE,
                     mapOf(
-                        'R' to roof,
-                        'W' to Color(0xFFEEE2C6),
-                        'D' to Color(0xFF6E4828),
-                        'Y' to Color(0xFFFFD65A),
+                        'R' to roof, 'r' to roofShade, 'C' to Color(0xFF9A8F86),
+                        'O' to Color(0xFF3A2E22), 'W' to Color(0xFFF2E6CC),
+                        'w' to Color(0xFFDCC9A4), 'T' to Color(0xFF8A6238),
+                        'D' to Color(0xFF6E4828), 'Y' to Color(0xFFFFD65A),
                     ),
-                    hx - 5 * housePx, hy - 8 * housePx, housePx,
+                    hx - 6.5f * housePx, hy - 10 * housePx, housePx,
                 )
             }
+
+            // Well at the plaza centre (tower replaces it for fortresses).
+            val wellPx = max(1f, cell * 0.16f)
+            sprite(
+                WELL,
+                mapOf('R' to roof, 'T' to Color(0xFF8A6238),
+                    'S' to Color(0xFF9A98A0), 'W' to Color(0xFF4A90D9)),
+                scx - 3.5f * wellPx, scy - 5 * wellPx, wellPx,
+            )
             if (v.defense > 0.62 && v.population > 500) {
-                val tp = cell * 0.16f
+                val tp = max(1f, cell * 0.19f)
+                val tx = scx + (radius * 0.55f) * cell
+                val ty = scy - (radius * 0.55f) * cell
+                drawRect(Color(0, 0, 0, 46), Offset(tx - 5 * tp, ty + 0.4f * tp),
+                    Size(10 * tp, 1.6f * tp))
                 sprite(
                     TOWER,
-                    mapOf(
-                        'F' to roof,
-                        'S' to Color(0xFF96949B),
-                        'W' to Color(0xFF3C3C50),
-                        'D' to Color(0xFF5A3C23),
-                    ),
-                    scx - 4 * tp, scy - 14 * tp, tp,
+                    mapOf('F' to roof, 'S' to Color(0xFFA8A6AE), 's' to Color(0xFF7E7C86),
+                        'W' to Color(0xFF3C3C50), 'D' to Color(0xFF5A3C23),
+                        'O' to Color(0xFF3A3A44)),
+                    tx - 5 * tp, ty - 11 * tp, tp,
                 )
             }
             if (v.defense > 0.78 && v.territory > 60) {
-                val steps = 40
+                val steps = 48
                 for (s in 0 until steps) {
                     val a = s.toFloat() / steps * (2 * PI).toFloat()
-                    val wx = scx + cos(a) * radius * 1.15f * cell
-                    val wy = scy + sin(a) * radius * 1.15f * 0.85f * cell
-                    drawRect(Color(0xFF7A5834), Offset(wx, wy - cell * 0.35f),
-                        Size(max(1.5f, cell * 0.14f), cell * 0.5f))
+                    val wx = scx + cos(a) * (radius + 1.1f) * cell
+                    val wy = scy + sin(a) * (radius + 1.1f) * 0.88f * cell
+                    drawRect(Color(0xFF7A5834), Offset(wx, wy - cell * 0.42f),
+                        Size(max(2f, cell * 0.16f), cell * 0.6f))
+                    drawRect(Color(0xFF5E4226), Offset(wx, wy - cell * 0.42f),
+                        Size(max(2f, cell * 0.16f), max(1.5f, cell * 0.1f)))
                 }
             }
-            // آدمک‌ها — villagers orbiting the village, walking in place.
-            val agents = (v.population / 350).toInt().coerceIn(2, 10)
-            val figPx = max(1.2f, cell * 0.13f)
+            // آدمک‌ها — door-height villagers walking plaza and paths.
+            val agents = (v.population / 420).toInt().coerceIn(2, 8)
+            val figPx = max(1f, cell * 0.14f)
             for (ai in 0 until agents) {
                 val seed = (v.id.toLong() shl 16) or ai.toLong()
                 val phase = prand(seed) * (2 * PI).toFloat()
-                val speed = 0.008f + prand(seed xor 0xBEEF) * 0.014f
-                val orbit = radius * (0.35f + prand(seed xor 0xF00D) * 0.75f)
+                val speed = 0.006f + prand(seed xor 0xBEEF) * 0.010f
+                val orbit = 1.0f + prand(seed xor 0xF00D) * max(0.6f, radius - 0.8f)
                 val a = phase + anim * speed
                 val ax = scx + cos(a) * orbit * cell
-                val ay = scy + sin(a) * orbit * 0.8f * cell
+                val ay = scy + sin(a) * orbit * 0.82f * cell
                 val soldier = ai == 0 && v.aggression > 0.55
                 val farmer = ai % 3 == 1
                 val col = when {
@@ -503,6 +650,9 @@ private fun DrawScope.drawScene(
                     farmer -> Color(0xFF608C3C)
                     else -> shirt
                 }
+                drawRect(Color(0, 0, 0, 40),
+                    Offset(ax - 2 * figPx, ay + 0.3f * figPx),
+                    Size(5 * figPx, 1.2f * figPx))
                 figure(ax - 2 * figPx, ay - 7 * figPx, figPx, col,
                     poseB = (anim / 6 + ai) % 2L == 0L, sword = soldier)
             }
@@ -527,7 +677,7 @@ private fun DrawScope.drawScene(
         val sx = screenX(ex)
         val sy = screenY(ey)
         if (sx < -80 || sx > size.width + 80 || sy < -80 || sy > size.height + 80) continue
-        val figPx = max(1.2f, cell * 0.13f)
+        val figPx = max(1f, cell * 0.14f)
         when (e.kind) {
             0, 1 -> { // battle / capture
                 val flash = Color(1f, 0.55f + 0.35f * fade, 0.15f, alpha = fade)

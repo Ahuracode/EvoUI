@@ -78,8 +78,10 @@ impl Canvas {
     }
 
     /// Draw a pixel pattern; `palette` maps pattern chars to colours,
-    /// '.' is transparent. Each pattern pixel becomes `scale`×`scale`.
-    fn sprite(&mut self, pattern: &[&str], palette: &[(char, Rgb)], x: i32, y: i32, scale: i32) {
+    /// '.' is transparent. Crisp: origin and pixel size are snapped to
+    /// whole pixels (nearest-neighbour), never blurred or stretched.
+    fn sprite(&mut self, pattern: &[&str], palette: &[(char, Rgb)], x: f32, y: f32, scale: f32) {
+        let px = scale.round().max(1.0) as i32;
         for (row, line) in pattern.iter().enumerate() {
             for (col, ch) in line.chars().enumerate() {
                 if ch == '.' {
@@ -87,13 +89,30 @@ impl Canvas {
                 }
                 if let Some((_, color)) = palette.iter().find(|(c, _)| *c == ch) {
                     self.rect(
-                        x + col as i32 * scale,
-                        y + row as i32 * scale,
-                        scale,
-                        scale,
+                        (x + col as f32 * scale).round() as i32,
+                        (y + row as f32 * scale).round() as i32,
+                        px,
+                        px,
                         *color,
                     );
                 }
+            }
+        }
+    }
+
+    fn rect_f(&mut self, x: f32, y: f32, w: f32, h: f32, color: Rgb) {
+        self.rect(x.round() as i32, y.round() as i32, w.round().max(1.0) as i32, h.round().max(1.0) as i32, color);
+    }
+
+    fn shadow(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        // Darken ground under a sprite (soft contact shadow, pixel style).
+        let (x0, y0) = (x.round() as i32, y.round() as i32);
+        for dy in 0..h.round().max(1.0) as i32 {
+            for dx in 0..w.round().max(1.0) as i32 {
+                let sx = (x0 + dx).rem_euclid(self.width as i32) as usize;
+                let sy = (y0 + dy).rem_euclid(self.height as i32) as usize;
+                let i = sy * self.width + sx;
+                self.pixels[i] = blend(self.pixels[i], [30, 40, 26], 0.35);
             }
         }
     }
@@ -101,103 +120,128 @@ impl Canvas {
 
 // --- Sprites (shared design with the Android screen) -----------------------
 
-/// Pixel house: R = lineage roof, W = wall, D = door, Y = lit window.
+/// Pixel house (detailed v2): R/r = roof + shade, C = chimney, O = outline,
+/// W/w = wall + shade, T = timber, D = door, Y = lit window.
 const HOUSE: &[&str] = &[
-    "....RRR....",
-    "..RRRRRRR..",
-    ".RRRRRRRRR.",
-    "RRRRRRRRRRR",
-    ".WWWWWWWWW.",
-    ".WWYWWWYWW.",
-    ".WWWWWWWWW.",
-    ".WWWWDDDWW.",
-    ".WWWWDDDWW.",
+    ".....OOO.....",
+    "....ORRR.....",
+    "...ORRRRRC...",
+    "..ORRRRRRC...",
+    ".ORRRRRRRRrO.",
+    "ORRRRRRRRRRrO",
+    ".OWWWWWWWWwO.",
+    ".OWYWWWWWYwO.",
+    ".OWWWWTWWWwO.",
+    ".OTWWDDDWTwO.",
+    ".OWWWDDDWwwO.",
 ];
 
 /// Stone watchtower for well-defended villages. F = lineage flag.
 const TOWER: &[&str] = &[
-    "...FF...",
-    "...FF...",
-    "..SSSS..",
-    ".SSSSSS.",
-    ".SWSWSS.",
-    ".SSSSSS.",
-    ".SSDDSS.",
-    ".SSDDSS.",
-    ".SSSSSS.",
-    "SSSSSSSS",
+    "....FFF...",
+    "....FF....",
+    "....F.....",
+    "..OOOOOO..",
+    ".OSSSSSsO.",
+    ".OSWSSWsO.",
+    ".OSSSSSsO.",
+    "..OSSSsO..",
+    "..OSDDsO..",
+    "..OSDDsO..",
+    ".OSSSSSsO.",
+    "OSSSSSSSsO",
 ];
 
-/// Stick figure (آدمک), walking pose A. H = head/skin, B = shirt, L = legs.
+/// Stick figure (آدمک), walking pose A. Door-height next to a house.
 const FIGURE_A: &[&str] = &[
-    ".HHH.",
+    ".hhh.",
     ".HHH.",
     "..B..",
     ".BBB.",
     "B.B.B",
-    "..B..",
+    "..b..",
     ".L.L.",
-    "L...L",
+    "S...S",
 ];
 
 /// Stick figure, walking pose B (legs together).
 const FIGURE_B: &[&str] = &[
-    ".HHH.",
+    ".hhh.",
     ".HHH.",
     "..B..",
     ".BBB.",
     ".B.B.",
-    "..B..",
+    "..b..",
     "..L..",
-    ".L.L.",
+    ".S.S.",
 ];
 
-/// Pine tree for forest tiles.
+/// Layered pine tree for forest tiles.
 const TREE: &[&str] = &[
     "...G...",
     "..GGG..",
-    ".GGGGG.",
-    "GGGGGGG",
-    ".GGGGG.",
+    ".GGGGg.",
+    "..GGG..",
+    ".GGGGg.",
+    "GGGGGgg",
+    "...T...",
     "...T...",
 ];
 
 /// Mountain peak with snow cap.
 const PEAK: &[&str] = &[
-    "....WW....",
-    "...WWWW...",
-    "..MMMMMM..",
-    ".MMMMMMMM.",
-    "MMMMMMMMMM",
+    ".....WW.....",
+    "....WWWW....",
+    "...WWMMWW...",
+    "..MMMMMMm...",
+    ".MMMMMMMmm..",
+    "MMMMMMMMMmm.",
 ];
 
-fn draw_figure(c: &mut Canvas, x: i32, y: i32, scale: i32, shirt: Rgb, pose_b: bool, sword: bool) {
+/// Village well at the plaza centre.
+const WELL: &[&str] = &[
+    ".RRRRR.",
+    "RRRRRRR",
+    ".T...T.",
+    ".SSSSS.",
+    ".SWWWS.",
+    ".SSSSS.",
+];
+
+fn draw_figure(c: &mut Canvas, x: f32, y: f32, scale: f32, shirt: Rgb, pose_b: bool, sword: bool) {
     let pattern = if pose_b { FIGURE_B } else { FIGURE_A };
     c.sprite(
         pattern,
         &[
             ('H', [240, 200, 160]),
+            ('h', [74, 50, 32]),
             ('B', shirt),
+            ('b', [90, 60, 35]),
             ('L', [45, 45, 70]),
+            ('S', [30, 30, 42]),
         ],
         x,
         y,
         scale,
     );
     if sword {
-        // Little grey blade raised beside the head.
-        let sx = x + 5 * scale;
-        c.rect(sx, y - 2 * scale, scale, 4 * scale, [210, 215, 225]);
-        c.rect(sx - scale, y + 2 * scale, 3 * scale, scale, [140, 100, 50]);
+        let sx = x + 5.0 * scale;
+        c.rect_f(sx, y - 2.0 * scale, scale, 4.0 * scale, [210, 215, 225]);
+        c.rect_f(sx - scale, y + 2.0 * scale, 3.0 * scale, scale, [140, 100, 50]);
     }
 }
 
-fn draw_house(c: &mut Canvas, x: i32, y: i32, scale: i32, roof: Rgb) {
+fn draw_house(c: &mut Canvas, x: f32, y: f32, scale: f32, roof: Rgb, roof_shade: Rgb) {
     c.sprite(
         HOUSE,
         &[
             ('R', roof),
-            ('W', [238, 226, 198]),
+            ('r', roof_shade),
+            ('C', [154, 143, 134]),
+            ('O', [58, 46, 34]),
+            ('W', [242, 230, 204]),
+            ('w', [220, 201, 164]),
+            ('T', [138, 98, 56]),
             ('D', [110, 72, 40]),
             ('Y', [255, 214, 90]),
         ],
@@ -208,7 +252,7 @@ fn draw_house(c: &mut Canvas, x: i32, y: i32, scale: i32, roof: Rgb) {
 }
 
 fn terrain_color(kind: u8, fertility: f32, x: usize, y: usize) -> Rgb {
-    let n = (hash2(x as i32, y as i32, 7) % 24) as i32 - 12;
+    let n = (hash2((x / 3) as i32, (y / 3) as i32, 7) % 14) as i32 - 7; // patchy, not noisy
     let shade = |base: Rgb| -> Rgb {
         [
             (base[0] as i32 + n).clamp(0, 255) as u8,
@@ -241,6 +285,23 @@ pub fn render(world: &World, tile: usize) -> Canvas {
     let by_id: std::collections::HashMap<u32, &Village> =
         world.alive_villages().map(|v| (v.id, v)).collect();
 
+    // Cells near a village centre stay clear of trees/peaks so houses,
+    // plaza and paths are never covered (pixel-village readability).
+    let mut near_village = vec![false; w * h];
+    for v in world.alive_villages() {
+        let (cx, cy) = v.centroid(w, h);
+        let r = (((v.territory() as f32 / std::f32::consts::PI).sqrt() * 0.62).max(2.6) + 1.6) as i32;
+        for dy in -r..=r {
+            for dx in -r..=r {
+                if dx * dx + dy * dy <= r * r {
+                    let x = (cx as i32 + dx).rem_euclid(w as i32) as usize;
+                    let y = (cy as i32 + dy).rem_euclid(h as i32) as usize;
+                    near_village[y * w + x] = true;
+                }
+            }
+        }
+    }
+
     // --- terrain + territory tint + fields ---------------------------------
     for y in 0..h {
         for x in 0..w {
@@ -251,7 +312,7 @@ pub fn render(world: &World, tile: usize) -> Canvas {
             if o >= 0 {
                 if let Some(v) = by_id.get(&(o as u32)) {
                     // Subtle lineage tint so borders stay readable.
-                    color = blend(color, hsl(v.hue(), 0.7, 0.5), 0.16);
+                    color = blend(color, hsl(v.hue(), 0.65, 0.5), 0.10);
                 }
             }
             c.rect((x * tile) as i32, (y * tile) as i32, tile as i32, tile as i32, color);
@@ -265,14 +326,20 @@ pub fn render(world: &World, tile: usize) -> Canvas {
                     }
                 }
                 terrain::FOREST => {
-                    if hash % 3 != 0 {
-                        c.sprite(TREE, &[('G', [34, 96, 44]), ('T', [96, 64, 36])],
-                                 px - 1, py - 2, (tile/6).max(1) as i32);
+                    if hash % 3 != 0 && !near_village[i] {
+                        let tp = (tile as f32 * 0.17).max(1.0);
+                        c.sprite(TREE, &[('G', [46, 125, 58]), ('g', [31, 92, 42]), ('T', [96, 64, 36])],
+                                 px as f32 + tile as f32 / 2.0 - 3.0 * tp,
+                                 py as f32 + tile as f32 - 8.0 * tp, tp);
                     }
                 }
                 terrain::MOUNTAIN => {
-                    c.sprite(PEAK, &[('W', [245, 248, 252]), ('M', [105, 103, 112])],
-                             px - 2, py, (tile/6).max(1) as i32);
+                    if !near_village[i] {
+                        let pp = (tile as f32 * 0.11).max(1.0);
+                        c.sprite(PEAK, &[('W', [245, 248, 252]), ('M', [122, 120, 130]), ('m', [92, 90, 100])],
+                                 px as f32 + tile as f32 / 2.0 - 6.0 * pp,
+                                 py as f32 + tile as f32 - 6.0 * pp, pp);
+                    }
                 }
                 _ => {
                     // Owned fertile grass becomes a field with crop rows.
@@ -300,62 +367,150 @@ pub fn render(world: &World, tile: usize) -> Canvas {
         }
     }
 
-    // --- villages: houses, tower, walls, villagers --------------------------
+    // --- villages: organized pixel-village layout ---------------------------
+    // Design rules from pixel village / city-builder games (Stardew Valley,
+    // Townscaper, Age of Empires, RimWorld): houses on a spaced grid around
+    // a central plaza with a well, dirt paths plaza→doors, fields outside,
+    // walls on the perimeter, door-height villagers on plaza/paths, clear
+    // silhouettes, nothing overlapping.
     let tick = world.stats().tick;
+    let tile_f = tile as f32;
     let mut villages: Vec<&Village> = world.alive_villages().collect();
     villages.sort_by_key(|v| v.territory());
     for v in villages {
         let (cx, cy) = v.centroid(w, h);
+        let (scx, scy) = (cx * tile_f, cy * tile_f);
         let roof = hsl(v.hue(), 0.72, 0.45);
+        let roof_shade = hsl(v.hue(), 0.72, 0.33);
         let shirt = hsl(v.hue(), 0.75, 0.38);
-        let radius = ((v.territory() as f32 / std::f32::consts::PI).sqrt() * 0.62).max(2.2);
-        let houses = v.houses();
-        let sprite_scale = (tile / 6).max(1) as i32;
-        let house_scale = sprite_scale * if v.population > 4000.0 { 2 } else { 1 };
-        for hi in 0..houses {
-            // Golden-angle spiral around the centre, deterministic per village.
-            let t = hi as f32 / houses.max(1) as f32;
-            let angle = hi as f32 * 2.39996 + prand(v.id as u64) * 6.28;
-            let r = radius * t.sqrt();
-            let hx = cx + angle.cos() * r;
-            let hy = cy + angle.sin() * r * 0.8;
-            draw_house(
-                &mut c,
-                (hx * tile as f32) as i32 - 5 * house_scale,
-                (hy * tile as f32) as i32 - 8 * house_scale,
-                house_scale,
-                roof,
-            );
+        let radius = ((v.territory() as f32 / std::f32::consts::PI).sqrt() * 0.62).max(2.6);
+
+        // House slots on a spaced grid around the plaza (3.0×2.7 cells;
+        // a house is 2.6×2.2 cells, so houses can never overlap).
+        let mut slots: Vec<(f32, f32)> = Vec::new();
+        let grid_r = (radius / 2.7) as i32 + 1;
+        for gy in -grid_r..=grid_r {
+            for gx in -grid_r..=grid_r {
+                if gx == 0 && gy == 0 {
+                    continue; // plaza
+                }
+                let dx = gx as f32 * 3.0
+                    + (prand((v.id as u64).wrapping_mul(131).wrapping_add((gx * 17 + gy * 41) as i64 as u64)) - 0.5) * 0.5;
+                let dy = gy as f32 * 2.7
+                    + (prand((v.id as u64).wrapping_mul(197).wrapping_add((gx * 29 + gy * 13) as i64 as u64)) - 0.5) * 0.4;
+                if (dx * dx + dy * dy).sqrt() <= radius + 1.2 {
+                    slots.push((dx, dy));
+                }
+            }
         }
-        // Watchtower + palisade for defensive villages.
+        slots.sort_by(|a, b| {
+            (a.0 * a.0 + a.1 * a.1)
+                .partial_cmp(&(b.0 * b.0 + b.1 * b.1))
+                .unwrap()
+        });
+        let houses = v.houses().min(slots.len());
+        let mut placed: Vec<(f32, f32)> = slots.into_iter().take(houses).collect();
+        placed.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
+
+        // Dirt plaza + L-shaped paths to each door (under everything).
+        let plaza_r = 1.35 * tile_f;
+        for dy in -(plaza_r as i32)..=(plaza_r as i32) {
+            for dx in -(plaza_r as i32)..=(plaza_r as i32) {
+                let d = ((dx * dx + dy * dy) as f32).sqrt();
+                if d <= plaza_r {
+                    let col = if d <= plaza_r * 0.72 { [184, 148, 90] } else { [201, 168, 106] };
+                    c.px(scx as i32 + dx, scy as i32 + dy, col);
+                }
+            }
+        }
+        let pw = (tile_f * 0.42).max(2.0);
+        for &(dx, dy) in &placed {
+            let (hx, hy) = (scx + dx * tile_f, scy + dy * tile_f);
+            c.rect_f(scx.min(hx) - pw / 2.0, scy - pw / 2.0, (hx - scx).abs() + pw, pw, [201, 168, 106]);
+            c.rect_f(hx - pw / 2.0, scy.min(hy) - pw / 2.0, pw, (hy - scy).abs() + pw, [201, 168, 106]);
+        }
+
+        // Fields outside the house ring.
+        let field_count = (v.territory() / 70).min(6);
+        for fi in 0..field_count {
+            let a = prand(v.id as u64 * 733 + fi as u64 * 37) * std::f32::consts::TAU;
+            let fr = radius + 1.8;
+            let fx = scx + a.cos() * fr * tile_f;
+            let fy = scy + a.sin() * fr * 0.85 * tile_f;
+            let (fw, fh) = (2.0 * tile_f, 1.3 * tile_f);
+            c.rect_f(fx - fw / 2.0, fy - fh / 2.0, fw, fh, [138, 106, 60]);
+            for row in 0..4 {
+                c.rect_f(
+                    fx - fw / 2.0 + 2.0,
+                    fy - fh / 2.0 + (row as f32 + 0.5) * fh / 4.0,
+                    fw - 4.0,
+                    (tile_f * 0.12).max(1.5),
+                    [214, 186, 74],
+                );
+            }
+        }
+
+        // Houses with contact shadow, painter-sorted by row.
+        let house_px = (tile_f * 0.20).max(1.0);
+        for &(dx, dy) in &placed {
+            let (hx, hy) = (scx + dx * tile_f, scy + dy * tile_f);
+            c.shadow(hx - 6.0 * house_px, hy + 0.4 * house_px, 13.0 * house_px, 1.6 * house_px);
+            draw_house(&mut c, hx - 6.5 * house_px, hy - 10.0 * house_px, house_px, roof, roof_shade);
+        }
+
+        // Well at the plaza centre.
+        let well_px = (tile_f * 0.16).max(1.0);
+        c.sprite(
+            WELL,
+            &[('R', roof), ('T', [138, 98, 56]), ('S', [154, 152, 160]), ('W', [74, 144, 217])],
+            scx - 3.5 * well_px,
+            scy - 5.0 * well_px,
+            well_px,
+        );
+
+        // Watchtower offset from the plaza + palisade perimeter.
         if v.traits.defense > 0.62 && v.population > 500.0 {
+            let tp = (tile_f * 0.19).max(1.0);
+            let tx = scx + radius * 0.55 * tile_f;
+            let ty = scy - radius * 0.55 * tile_f;
+            c.shadow(tx - 5.0 * tp, ty + 0.4 * tp, 10.0 * tp, 1.6 * tp);
             c.sprite(
                 TOWER,
-                &[('F', roof), ('S', [150, 148, 155]), ('W', [60, 60, 80]), ('D', [90, 60, 35])],
-                (cx * tile as f32) as i32 - 4 * sprite_scale,
-                (cy * tile as f32) as i32 - 14 * sprite_scale,
-                sprite_scale,
+                &[
+                    ('F', roof),
+                    ('S', [168, 166, 174]),
+                    ('s', [126, 124, 134]),
+                    ('W', [60, 60, 80]),
+                    ('D', [90, 60, 35]),
+                    ('O', [58, 58, 68]),
+                ],
+                tx - 5.0 * tp,
+                ty - 11.0 * tp,
+                tp,
             );
         }
         if v.traits.defense > 0.78 && v.territory() > 60 {
-            let steps = 40;
+            let steps = 48;
             for s in 0..steps {
                 let a = s as f32 / steps as f32 * std::f32::consts::TAU;
-                let wx = cx + a.cos() * radius * 1.15;
-                let wy = cy + a.sin() * radius * 1.15 * 0.85;
-                c.rect((wx * tile as f32) as i32, (wy * tile as f32) as i32 - 3, 2, 4, [122, 88, 52]);
+                let wx = scx + a.cos() * (radius + 1.1) * tile_f;
+                let wy = scy + a.sin() * (radius + 1.1) * 0.88 * tile_f;
+                c.rect_f(wx, wy - tile_f * 0.42, (tile_f * 0.16).max(2.0), tile_f * 0.6, [122, 88, 52]);
+                c.rect_f(wx, wy - tile_f * 0.42, (tile_f * 0.16).max(2.0), (tile_f * 0.1).max(1.5), [94, 66, 38]);
             }
         }
-        // Villagers (آدمک‌ها): farmers, wanderers, a soldier or two.
-        let agents = ((v.population / 350.0) as usize).clamp(2, 10);
+
+        // Villagers (آدمک‌ها): door-height, walking plaza and paths.
+        let agents = ((v.population / 420.0) as usize).clamp(2, 8);
+        let fig_px = (tile_f * 0.14).max(1.0);
         for ai in 0..agents {
             let seed = (v.id as u64) << 16 | ai as u64;
             let phase = prand(seed) * std::f32::consts::TAU;
-            let speed = 0.05 + prand(seed ^ 0xBEEF) * 0.08;
-            let orbit = radius * (0.35 + prand(seed ^ 0xF00D) * 0.75);
+            let speed = 0.03 + prand(seed ^ 0xBEEF) * 0.05;
+            let orbit = 1.0 + prand(seed ^ 0xF00D) * (radius - 0.8).max(0.6);
             let a = phase + tick as f32 * speed;
-            let ax = cx + a.cos() * orbit;
-            let ay = cy + a.sin() * orbit * 0.8;
+            let ax = scx + a.cos() * orbit * tile_f;
+            let ay = scy + a.sin() * orbit * 0.82 * tile_f;
             let soldier = ai == 0 && v.traits.aggression > 0.55;
             let farmer = ai % 3 == 1;
             let col = if soldier {
@@ -365,11 +520,12 @@ pub fn render(world: &World, tile: usize) -> Canvas {
             } else {
                 shirt
             };
+            c.shadow(ax - 2.0 * fig_px, ay + 0.3 * fig_px, 5.0 * fig_px, 1.2 * fig_px);
             draw_figure(
                 &mut c,
-                (ax * tile as f32) as i32 - 2 * sprite_scale,
-                (ay * tile as f32) as i32 - 7 * sprite_scale,
-                sprite_scale,
+                ax - 2.0 * fig_px,
+                ay - 7.0 * fig_px,
+                fig_px,
                 col,
                 (tick / 2 + ai as u64) % 2 == 0,
                 soldier,
@@ -392,8 +548,8 @@ pub fn render(world: &World, tile: usize) -> Canvas {
                     c.px(ex + d, ey + d, flash);
                     c.px(ex + d, ey - d, flash);
                 }
-                draw_figure(&mut c, ex - 9, ey - 4, 1, [190, 50, 45], true, true);
-                draw_figure(&mut c, ex + 5, ey - 4, 1, [60, 80, 190], false, true);
+                draw_figure(&mut c, ex as f32 - 9.0 * tile_f / 6.0, ey as f32 - 4.0 * tile_f / 6.0, (tile_f * 0.14).max(1.0), [190, 50, 45], true, true);
+                draw_figure(&mut c, ex as f32 + 5.0 * tile_f / 6.0, ey as f32 - 4.0 * tile_f / 6.0, (tile_f * 0.14).max(1.0), [60, 80, 190], false, true);
                 if e.kind == EventKind::Capture {
                     // Fire + smoke on the captured cell.
                     c.rect(ex - 2, ey - 6, 5, 4, [240, 110, 30]);
@@ -415,8 +571,8 @@ pub fn render(world: &World, tile: usize) -> Canvas {
                 let x = fx as f32 + (ex - fx) as f32 * t;
                 let y = fy as f32 + (ey - fy) as f32 * t;
                 for k in 0..3 {
-                    draw_figure(&mut c, x as i32 - k * 7, y as i32 - 7, 1,
-                                [230, 140, 40], k % 2 == 0, false);
+                    draw_figure(&mut c, x - k as f32 * 7.0 * tile_f / 6.0, y - 7.0 * tile_f / 6.0,
+                                (tile_f * 0.14).max(1.0), [230, 140, 40], k % 2 == 0, false);
                 }
             }
             EventKind::Extinction => {
