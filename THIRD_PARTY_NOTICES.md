@@ -1,71 +1,68 @@
-# Third-party notices and provenance audit
+# Third-party notices and provenance
 
-EvoUI is licensed GPL-3.0 (see `LICENSE`). This file records what is inside the APK, what inspired it,
-and what obligations follow.
+EvoUI is distributed under GPL-3.0 (`LICENSE`). Unlike earlier versions of this repository, EvoUI 2.0 is a
+**derivative work**: its simulation is ported from NanoPond.
 
-## 1. Foundation repository: NanoPond
+## 1. NanoPond (ported)
 
-* Project: NanoPond — <https://github.com/ppareit/NanoPond>
-* Author: Pieter Pareit; VM derived from Thomas Abeel's Java port of Adam Ierymenko's C NanoPond.
-* Licence: **GPL-3.0** for the program text. The README states: *"The artwork is copyrighted."*
-* `MTRandom.java` inside that repository is a separate **LGPL-2.1** component (Copyright 2005 David
-  Beaumont).
+* Project: **NanoPond** — <https://github.com/ppareit/NanoPond>
+* Author: Pieter Pareit; VM originally by Thomas Abeel (Java), based on C code by Adam Ierymenko.
+* Licence: **GPL-3.0**; the programs it derives from were GPL-2.
+* Reference commit: `a291ca2bdd8a5ee3e2f48381f497554a6a2b6511` (master, version 3.1.0).
+* Files ported: `core/{Cell.java, NanoPond.java, MTRandom.java, Instruction.kt, GenomeFormat.kt,
+  GenomeValidation.kt}`, `gui/*` (activity, view, view model, colours, theme, panels, editor, drawer),
+  `android/GameLoopView.kt`, `android/Utils.kt`, `utils/CharSequenceUtil.kt`, resources except artwork.
 
-**Reuse status in EvoUI: none.** No NanoPond source file, resource, image, font or string is copied into
-this repository, and no `be.ppareit.*` package is compiled into the APK. The audit and the reasoning are
-in `docs/NANOPOND_AUDIT.md`.
+Copyright headers are preserved verbatim in every ported file. `Cell.java` carries
+"Copyright (c) 2011 - 2018 Pieter Pareit"; `NanoPond.java` carries "Copyright (C) 2007 Thomas Abeel" and
+the attribution to Adam Ierymenko's C implementation.
 
-EvoUI's architecture was informed by reading NanoPond (genome-as-data, lineage tracking, decoupled
-simulation/render threads, an inspector for the genome). Those are ideas, not copied expression.
+Because EvoUI is GPL-3.0 and NanoPond is GPL-3.0, the port is licence-compatible. If you distribute a
+build you must also make the complete corresponding source available and keep these notices.
 
-EvoUI nevertheless adopts GPL-3.0 for its own code. This is deliberate: it keeps the project compatible
-with the ecosystem it was derived from and avoids any ambiguity if a future contributor wants to vendor a
-NanoPond component.
+## 2. MTRandom
 
-## 2. Artwork
+`core/MTRandom.java` is a Java MT19937 implementation by **David Beaumont**, Copyright (C) 2005,
+distributed under the **LGPL-2.1**. Its header is preserved in full, including the licence reference. The
+rest of EvoUI is GPL-3.0; the LGPL component remains under LGPL-2.1 and is used unmodified.
 
-* All EvoUI artwork (launcher foreground, launcher background colour) was drawn for this project and is
-  covered by EvoUI's GPL-3.0 licence.
-* **No NanoPond artwork is used.** NanoPond's launcher icons, promotional images and screenshots are
-  copyrighted by their author and are not redistributable under the GPL; they were not copied.
+## 3. Artwork
 
-## 3. Runtime dependencies (Android app)
+NanoPond's README states that its artwork is copyrighted. EvoUI **does not include any NanoPond artwork**:
+the launcher foreground, background colour and monochrome icon are EvoUI originals, and NanoPond's
+launcher PNGs, adaptive icon layers and promotional images were deliberately excluded from the port.
+Vector action icons (`ic_edit_24`, `ic_play_arrow_24`, `ic_pause_24`, `ic_more_vert_24`) are Android
+Material icons (Apache-2.0).
+
+## 4. Runtime dependencies
 
 | Library | Licence |
 |---|---|
-| AndroidX Core, Activity, Lifecycle, Navigation | Apache-2.0 |
+| AndroidX Core, AppCompat, Activity, ConstraintLayout | Apache-2.0 |
 | Jetpack Compose (UI, Material 3, Material Icons) | Apache-2.0 |
-| AndroidX Room | Apache-2.0 |
-| AndroidX DataStore | Apache-2.0 |
-| Kotlin standard library, kotlinx.coroutines, kotlinx.serialization | Apache-2.0 |
+| Material Components for Android | Apache-2.0 |
+| Kotlin standard library | Apache-2.0 |
+| `net.vrallev.android:cat` (logging) | Apache-2.0 |
 
-No proprietary, network, analytics or advertising SDK is present. The app declares **no INTERNET
-permission**.
+No analytics, advertising, network or cloud SDK is present. The app declares no `INTERNET` permission.
 
-## 4. Development-only dependencies
+## 5. Development-only dependencies
 
-JUnit 4 (Eclipse Public License 1.0), Kotlin test (Apache-2.0), AndroidX Test / Espresso / Compose UI Test
-(Apache-2.0). These are not shipped in the release APK.
-
-## 5. Fonts
-
-EvoUI ships no font files. `Sans`, `Serif` and `Mono` map to the platform's built-in families; `Rounded`
-and `Condensed` currently fall back to the sans family. There are therefore no font licences to satisfy.
+JUnit 4 (EPL-1.0), AndroidX Test / Espresso / Compose UI Test (Apache-2.0). Not shipped in the APK.
 
 ## 6. Distribution obligations
 
-If you distribute an APK built from this repository:
-
-1. Provide the complete corresponding source (this repository, at the same version).
-2. Keep `LICENSE` and this notice intact.
+1. Ship `LICENSE`, this notice and the original copyright headers.
+2. Publish the corresponding source for any APK you distribute.
 3. Do not add NanoPond artwork without the author's permission.
-4. Do not describe EvoUI as an official NanoPond release; it is an independent application.
+4. Do not present EvoUI as an official NanoPond release. NanoPond is Pieter Pareit's project; EvoUI is an
+   independent application that reuses its GPL-licensed simulation.
 
-## 7. Audit method
+## 7. How this audit was produced
 
-* `git clone --depth 1 https://github.com/ppareit/NanoPond`, full file inventory, read of the VM
-  (`NanoPond.java`, `Cell.java`), instruction set, genome formatting, GUI, theme, rendering and tests.
-* Package-level check: `grep -r "ppareit"` over EvoUI returns no hits in source or build files.
-* Dependency list inspected in `gradle/libs.versions.toml`; no transitive proprietary artefacts.
-* Licence texts reviewed for the GPL-3.0 program, the LGPL-2.1 random generator and the Apache-2.0
-  AndroidX stack.
+* `git clone https://github.com/ppareit/NanoPond`, `git rev-parse HEAD` → the pinned commit above.
+* Full read of the core and GUI sources, tests and resources.
+* `tools/verify-upstream-parity.sh` compares the ported engine and tests byte-for-byte against that commit
+  on every CI run.
+* Dependency list reviewed in `gradle/libs.versions.toml`; no proprietary transitive artefacts.
+* Artwork check: no NanoPond image or font file exists in this repository.

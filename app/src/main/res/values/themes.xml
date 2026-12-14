@@ -1,9 +1,10 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <style name="Theme.EvoUI" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#FFFBFE</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <style name="AppTheme" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:windowBackground">#F9FBFB</item>
+        <item name="android:statusBarColor">#F9FBFB</item>
+        <item name="android:navigationBarColor">#F9FBFB</item>
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>

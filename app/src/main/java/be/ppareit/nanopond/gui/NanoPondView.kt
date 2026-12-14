@@ -1,0 +1,237 @@
+/*******************************************************************************
+ * Copyright (c) 2011 - 2018 Pieter Pareit.
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http:></http:>//www.gnu.org/licenses/>.
+ *
+ * Contributors:
+ * Pieter Pareit - initial API and implementation
+ */
+
+package be.ppareit.nanopond.gui
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import be.ppareit.android.GameLoopView
+import be.ppareit.nanopond.core.Cell
+import be.ppareit.nanopond.core.NanoPond
+import net.vrallev.android.cat.Cat
+
+
+private const val MIN_SCALE = 1.0f
+private const val MAX_SCALE = 40.0f
+
+class NanoPondView(
+    context: Context,
+    private val nanoPond: NanoPond
+) : GameLoopView(context) {
+
+    private var state = State.PAUSED
+
+    // Shown around the pond when it does not fill the view, e.g. after a rotation.
+    private val canvasPaint = Paint().apply { color = 0xff555555.toInt() }
+    private val backgroundPaint = Paint().apply { color = 0xff000000.toInt() }
+    private val cellPaint = Paint()
+    private val activeCellPaint = Paint().apply { color = 0xff00ffff.toInt() }
+
+    private val moveDetector = GestureDetector(context, MoveListener())
+    private val scaleDetector = ScaleGestureDetector(context, ScaleListener())
+
+    private val drawMatrix = Matrix()
+
+    private var selectedCellRow = -1
+    private var selectedCellCol = -1
+
+    // keep track of the active cell
+    val activeCellRow: Int
+        get() {
+            check(selectedCellRow != -1) { "سلولی فعال نیست" }
+            return selectedCellRow
+        }
+
+    val isCellActive: Boolean
+        get() = selectedCellCol != -1
+
+    val activeCellCol: Int
+        get() {
+            check(selectedCellCol != -1) { "سلولی فعال نیست" }
+            return selectedCellCol
+        }
+
+    private val scale: Float
+        get() = drawMatrix.mapRadius(1f)
+
+    enum class State {
+        RUNNING, PAUSED
+    }
+
+    init {
+        setTargetFps(0)
+    }
+
+    fun setMode(mode: State) {
+        if (mode == State.RUNNING && state != State.RUNNING) {
+            startGameLoop()
+            state = State.RUNNING
+        } else if (mode == State.PAUSED && state != State.PAUSED) {
+            pauseGameLoop()
+            state = State.PAUSED
+        }
+    }
+
+    override fun onUpdate() {
+        // the nanopond object runs in its own thread thus that is updated continuously
+    }
+
+    private inner class MoveListener : GestureDetector.SimpleOnGestureListener() {
+        override fun onScroll(
+            e1: MotionEvent?, e2: MotionEvent,
+            distanceX: Float, distanceY: Float
+        ): Boolean {
+            drawMatrix.postTranslate(-distanceX, -distanceY)
+            return true
+        }
+
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            val pts = floatArrayOf(e.x, e.y)
+            val inverse = Matrix()
+            drawMatrix.invert(inverse)
+            inverse.mapPoints(pts)
+            val c = pts[0].toInt()
+            val r = pts[1].toInt()
+            Cat.d("Tapped: $c  $r")
+
+            if (c in 0 until nanoPond.pondSizeX && r in 0 until nanoPond.pondSizeY) {
+                selectedCellCol = c
+                selectedCellRow = r
+            }
+            return true
+        }
+    }
+
+    private inner class ScaleListener : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            val factor = detector.scaleFactor
+
+            // limit zooming
+            val scale = factor * scale
+            if (scale !in MIN_SCALE..MAX_SCALE) {
+                return false
+            }
+
+            val focusX = detector.focusX
+            val focusY = detector.focusY
+            drawMatrix.postScale(factor, factor, focusX, focusY)
+
+            Cat.d("New scale: $scale")
+            return true
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        performClick()
+        scaleDetector.onTouchEvent(event)
+        moveDetector.onTouchEvent(event)
+        invalidate()
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (isInEditMode)
+            return
+
+        val pond = nanoPond.pond
+
+        val cols = nanoPond.pondSizeX
+        val rows = nanoPond.pondSizeY
+        val size = 1f
+
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), canvasPaint)
+
+        canvas.save()
+        canvas.concat(drawMatrix)
+
+        canvas.drawRect(0f, 0f, cols * size, rows * size, backgroundPaint)
+
+        // draw all the individual cells
+        for (c in 0 until cols) {
+            for (r in 0 until rows) {
+                val cell = pond[c][r]
+                if (cell.generation > 2 && cell.energy > 0) {
+                    val left = c * size
+                    val top = r * size
+                    val right = c * size + size
+                    val bottom = r * size + size
+                    cellPaint.color = getColor(cell)
+                    canvas.drawRect(left, top, right, bottom, cellPaint)
+                }
+            }
+        }
+
+        // draw the active cell
+        if (selectedCellCol != -1) {
+            var left = selectedCellCol * size
+            var top = selectedCellRow * size
+            var right = selectedCellCol * size + size
+            var bottom = selectedCellRow * size + size
+            canvas.drawRect(left, top, right, bottom, activeCellPaint)
+            left += size / 8
+            top += size / 8
+            right -= size / 8
+            bottom -= size / 8
+            val cell = pond[selectedCellCol][selectedCellRow]
+            if (cell.generation > 2 && cell.energy > 0) {
+                cellPaint.color = getColor(cell)
+                canvas.drawRect(left, top, right, bottom, cellPaint)
+            } else {
+                canvas.drawRect(left, top, right, bottom, backgroundPaint)
+            }
+        }
+
+        canvas.restore()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        if (isInEditMode)
+            return
+
+        Cat.d("size changed")
+
+        drawMatrix.reset()
+        drawMatrix.postTranslate(-nanoPond.pondSizeX / 2f, -nanoPond.pondSizeY / 2f)
+
+        // At startup fit screen, but if the screen is rotated the shorter axis decides the scale
+        val scale = minOf(w / nanoPond.pondSizeX.toFloat(), h / nanoPond.pondSizeY.toFloat())
+        drawMatrix.postScale(scale, scale)
+        Cat.d("Size changed, new scale: $scale")
+
+        // move left-top position to middle of screen
+        drawMatrix.postTranslate(width / 2f, height / 2f)
+    }
+
+    companion object {
+        internal fun getColor(cell: Cell): Int {
+            return NanoPondColors.getColor(cell)
+        }
+    }
+}

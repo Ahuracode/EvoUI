@@ -18,6 +18,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -33,13 +35,21 @@ jobs:
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -name sdkmanager -type f | sort | tail -n 1)"
           echo "Using $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
+          # AGP resolves compileSdk 37 to a directory named android-37
+          if [ ! -d "$ANDROID_HOME/platforms/android-37" ]; then
+            ln -s "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37" \
+              || sudo ln -s "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
+          fi
+
+      - name: Verify parity with upstream NanoPond
+        run: ./tools/verify-upstream-parity.sh
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests and debug APK
-        run: ./gradlew :evolution:test :app:testDebugUnitTest :app:assembleDebug --stacktrace
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
       - name: Compile instrumented tests
         run: ./gradlew :app:assembleDebugAndroidTest --stacktrace
@@ -52,16 +62,13 @@ jobs:
           UNIVERSAL="$DIR/app-universal-debug.apk"
           ABI="$DIR/app-arm64-v8a-debug.apk"
           [ -f "$UNIVERSAL" ] || UNIVERSAL="$DIR/app-debug.apk"
-          # The app's only native code is two small AndroidX libraries (Compose path
-          # rendering and DataStore's shared counter), so this split produces a real
-          # arm64-v8a slice instead of bundling all four ABIs.
           [ -f "$ABI" ] || ABI="$UNIVERSAL"
           cp "$UNIVERSAL" EvoUI-debug.apk
           cp "$ABI" EvoUI-arm64-v8a.apk
           VERSION=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "ABI of the arm64 asset:"
-          "$ANDROID_HOME"/build-tools/35.0.0/aapt2 dump badging EvoUI-arm64-v8a.apk 2>/dev/null | grep -E "^(package|sdkVersion|targetSdkVersion|native-code)" || true
+          "$ANDROID_HOME"/build-tools/37.0.0/aapt2 dump badging EvoUI-arm64-v8a.apk 2>/dev/null | grep -E "^(package|sdkVersion|targetSdkVersion|native-code)" || true
           echo "Native libraries inside the arm64 APK:"
           unzip -l EvoUI-arm64-v8a.apk | grep -E '\.so$' || echo "none"
           sha256sum EvoUI-debug.apk EvoUI-arm64-v8a.apk
@@ -79,9 +86,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-reports
-          path: |
-            evolution/build/reports/tests/
-            app/build/reports/tests/
+          path: app/build/reports/tests/
           if-no-files-found: ignore
 
       - name: Publish releases
@@ -94,17 +99,17 @@ jobs:
           TAG="v${VERSION}"
           ABI_TAG="${TAG}-arm64-v8a"
 
-          # 1. Main release for this version: keeps releases/latest points working.
+          # 1. Main release for this version: keeps releases/latest links working.
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" EvoUI-debug.apk EvoUI-arm64-v8a.apk --clobber
           else
             gh release create "$TAG" EvoUI-debug.apk EvoUI-arm64-v8a.apk \
               --target main \
               --title "EvoUI ${VERSION}" \
-              --notes "Installable debug APK built by GitHub Actions from main.
+              --notes "EvoUI now runs the actual NanoPond simulation engine: the same 64-instruction genome, VM, cell model, energy economy, toroidal pond, colour projection and cell editor as NanoPond 3.1.0 (upstream commit a291ca2), with a Persian interface.
+
           EvoUI-debug.apk is the universal build; EvoUI-arm64-v8a.apk carries only the arm64-v8a slice.
-          رابط کاربری فارسی است. Sideload with \`adb install -r EvoUI-debug.apk\`.
-          Package dev.evoui.debug, minSdk 26, targetSdk 35, no network permission."
+          Sideload with \`adb install -r EvoUI-debug.apk\`. Package dev.evoui.debug, minSdk 27, targetSdk 37, no network permission."
           fi
 
           # 2. Dedicated arm64-v8a release. --latest=false keeps "latest" on the main tag.
@@ -117,8 +122,8 @@ jobs:
               --title "EvoUI ${VERSION} · arm64-v8a" \
               --notes "arm64-v8a build of EvoUI ${VERSION}, produced by GitHub Actions.
 
-          Contains only the lib/arm64-v8a slice (libandroidx.graphics.path.so and libdatastore_shared_counter.so), so it is the correct download for arm64 phones. Use EvoUI-debug.apk on 32-bit or x86 devices.
+          Contains only the lib/arm64-v8a slice (libandroidx.graphics.path.so and libdatastore_shared_counter.so). Use EvoUI-debug.apk on 32-bit or x86 devices.
 
           Install: \`adb install -r EvoUI-arm64-v8a.apk\` (or open the file on the device).
-          Package: dev.evoui.debug · minSdk 26 · targetSdk 35 · no network permission."
+          Package: dev.evoui.debug · minSdk 27 · targetSdk 37 · no network permission."
           fi

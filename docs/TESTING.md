@@ -1,78 +1,71 @@
 # Testing
 
-EvoUI is tested from the inside out: the evolutionary core is a pure JVM module, so the expensive
-properties (determinism, validity, elitism, persistence) are verified in milliseconds without a device.
-The Compose layer is covered by contract tests that assert a phenotype always renders.
+EvoUI's test strategy is parity: keep upstream's tests unchanged, verify source identity, and lock the
+simulation trajectory.
 
 ## How to run
 
 ```bash
-.gradlew :evolution:test                  # 47 tests (48 with the opt-in snapshot renderer)
-./gradlew :app:testDebugUnitTest           # 4 tests (repository aggregation)
-./gradlew :app:assembleDebugAndroidTest    # compiles the instrumented suite
-./gradlew :app:connectedDebugAndroidTest   # runs UI tests on a device/emulator
-./gradlew check                            # everything that can run on this machine
+./gradlew :app:testDebugUnitTest        # 49 JVM tests
+./gradlew :app:assembleDebugAndroidTest # compiles the ported instrumented tests
+./tools/verify-upstream-parity.sh       # diffs the engine against the pinned commit (network)
+./gradlew :app:assembleDebug            # installable APK
 ```
 
-Test reports: `evolution/build/reports/tests/test/index.html` and
-`app/build/reports/tests/testDebugUnitTest/index.html`.
+Reports: `app/build/reports/tests/testDebugUnitTest/index.html`.
 
 ## Inventory
 
-| Suite | Tests | What it protects |
-|---|---|---|
-| `GenomeCodecTest` | 6 | JSON round trip, canonical encoding, stable SHA-256 identity, default genome validity, malformed and unknown-field rejection, unsupported schema |
-| `GenomeValidatorTest` | 7 | unknown identifiers, required features, numeric bounds, repair of broken genomes, idempotent normalisation, warnings for unreachable destinations, WCAG contrast |
-| `GenomeOperatorTest` | 7 | 300 sequential mutations stay valid; bounds respected; seed reproducibility; auditable records; crossover mixes whole blocks; order crossover preserves permutations; different seeds explore differently |
-| `FitnessEvaluatorTest` | 8 | ratings drive satisfaction, likes/rejections move it, fitness ∈ [0,1], positive feedback raises the same genome's score, weight normalisation, Pareto dominance, accessibility term, behavioural signals cannot substitute for ratings |
-| `PhenotypeTest` | 6 | deterministic resolution, hue changes visible colours, navigation bounded with required destinations, feature removal prunes UI, typography/motion carry-through, 50 random genomes all render accessibly |
-| `EvolutionEngineTest` | 11 | bootstrap validity and diversity, generation transitions, elitism, strong feedback produces the champion, identical seeds reproduce identical populations, different seeds and different feedback diverge, diversity retained over 8 generations, adaptive mutation moves, population JSON round trip, child/parent distance |
-| `EvolutionPerformanceTest` | 2 | 20 generations × 40 individuals within budget; 2 000 genome decodes within budget |
-| `PhenotypeSnapshotTest` | 1 (opt-in) | renders `docs/screenshots/*.png` from real evolved genomes; asserts both synthetic users converge |
-| `PondSnapshotTest` | 2 (1 opt-in) | deterministic genome→organism sampling, colours differ per genome, positions stay in bounds, renders `docs/screenshots/pond-preview.png` |
-| `FeedbackAggregationTest` (app) | 4 | per-genome aggregation of ratings/reactions, pairwise wins and losses, ignored junk input, derived state metrics |
+Ported unchanged from NanoPond (47):
 
-Instrumented (`app/src/androidTest`):
-
-| Suite | Checks |
+| Suite | Focus |
 |---|---|
-| `AdaptiveRenderingTest` | three very different phenotypes render; navigation labels render under `LayoutDirection.Rtl` |
-| `MainActivityTest` | the app boots and displays the adaptive home dashboard |
+| `CellTest` | empty/STOP initialisation, random genome, hex parse round trip, lineage defaults |
+| `GenomeFormatTest` | STOP padding, hex dump layout, disassembly alignment |
+| `GenomeValidationTest` | accepted/rejected hex drafts, length rules |
+| `NanoPondTest` | toroidal neighbours, pond dimensions, seeding, reset, energy accounting |
+| `NanoPondReportTest` | report aggregation of active cells, counters, year |
+| `CellEditorTest` | keypad insertion, backspace, cursor movement, normalisation |
+| `NanoPondColorsTest` | projection stability, lineage continuity, determinism of colours |
+| `NanoPondThemeTest` | light/dark scheme contrast and colour derivation |
+| `NanoPondViewModelTest` | pond sizing, 5×5 wrapping, reset, run/pause state |
 
-These were **not executed** in this development environment (no emulator); they compile and are intended
-for `connectedDebugAndroidTest` on a device.
+Added by EvoUI (2), in `NanoPondDeterminismTest`:
 
-## Properties, not just examples
+* `trajectoryIsReproducible` — seeds `NanoPond.rg` and `Cell.rg` through reflection, builds a fixed
+  40×28 pond with six seeded genomes, runs 4 000 ticks and hashes every cell field plus the report
+  counters. The same seed must produce the pinned digest
+  `f064e0f96302b9c1f19a748cf32789ff218fcca1abb9637669991f873122239b`.
+* `aDifferentSeedProducesADifferentTrajectory` — guards against a digest that is constant regardless of
+  the RNG (which would make the first test meaningless).
 
-The suites assert the invariants the product depends on:
+The reflection-based seeding keeps `Cell.java` and `NanoPond.java` byte-identical to upstream; there is no
+production test hook.
 
-* **Validity is closed under evolution** — 300 chained mutations, every one validated.
-* **The best genome cannot be lost** — elitism keeps the previous champion's id in the next population.
-* **Feedback changes outcomes** — praising the worst individual and rejecting the best one makes the
-  praised genome the champion in the next generation.
-* **Runs are reproducible** — same seed and same feedback produce identical ids and fitness to 1e-9.
-* **Nothing renders unreadable** — every generated palette passes WCAG AA in the phenotype tests.
-* **State survives a restart** — a population round-tripped through JSON keeps its genomes, stats and
-  generation number.
+## Source parity check
 
-## Performance budget
+`tools/verify-upstream-parity.sh` downloads NanoPond at commit `a291ca2` and `diff`s:
 
-The performance test runs 20 generations at population 40 (twice the default) and fails if the run takes
-longer than 20 s; typical JVM runs are far below that, and one generation at the default size is a
-few milliseconds. The budget exists to catch accidental O(n³) work in distance or fitness computation,
-not to benchmark hardware.
+* `core/` — all six files, must be identical,
+* `GameLoopView.kt`, `Utils.kt`, `CharSequenceUtil.kt` — identical,
+* five upstream core test files — identical,
+* the four localised GUI files — reports the number of differing lines (string literals only).
 
-## Gaps
+CI runs this before building, so an accidental edit to the engine fails the pipeline.
 
-1. No instrumented test execution in this environment (documented above).
-2. Room DAO behaviour is exercised indirectly; a Robolectric or instrumented DAO test would close that.
-3. Screenshot/golden testing is not implemented; the Compose tests assert presence, not pixels.
-4. Process-death recovery is verified by construction (last generation committed before state update)
-   rather than by an automated kill-and-restart test.
+## Coverage gaps
+
+1. **No instrumented execution.** The upstream Compose/Espresso tests are ported and compile, but no
+   device or emulator was available in the development environment.
+2. **No pixel comparison.** Visual parity is structural: same renderer, same constants, same colour code.
+   A device-side screenshot comparison against NanoPond is the next verification step.
+3. **No cross-implementation run.** The engine *is* the upstream source, so a differential run against a
+   second implementation would compare a program with itself; the parity script is the meaningful check.
+4. **RNG seeding for tests** relies on reflection into package-private static fields. If a future upstream
+   release renames `rg`, the determinism test fails loudly rather than silently passing.
 
 ## Adding a test
 
-* Put engine, genome, phenotype and fitness tests in `evolution/src/test`; they must not import Android.
-* Put repository or Android-specific tests in `app/src/test` (JVM) or `app/src/androidTest` (device).
-* Prefer property-style loops (many seeds, many mutations) over single examples: the engine's bugs hide
-  in the tails.
+Put simulation tests in `app/src/test/java/be/ppareit/nanopond/core` (package-private access to the VM
+internals) and GUI logic tests in `.../gui`. Do not add production hooks for testability; seed through the
+existing `MTRandom` instances instead.

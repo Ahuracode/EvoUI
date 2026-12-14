@@ -1,183 +1,100 @@
 # Architecture
 
-## 1. Module layout and dependency rule
+EvoUI is a thin application shell around an unmodified NanoPond simulation. The dependency direction is
+one-way: the GUI reads simulation state, the simulation knows nothing about Android.
 
 ```
-:app  ──────────►  :evolution
-(Android, Compose, Room, DataStore)   (pure Kotlin/JVM)
+┌──────────────────────────── app (Android) ────────────────────────────┐
+│  NanoPondActivity (Compose + two-sided drawers)                       │
+│  ├─ NanoPondViewModel  ── owns NanoPond, run/pause, reset, snapshots   │
+│  ├─ NanoPondView       ── SurfaceView canvas, matrix pan/zoom          │
+│  ├─ InfoPanels         ── Report and Detail drawers                    │
+│  └─ CellEditorDialog   ── hex genome editor + 5×5 preview              │
+└───────────────────────────────┬───────────────────────────────────────┘
+                                │ direct calls on the simulation thread
+┌───────────────────────────────▼───── core (Java/Kotlin) ──────────────┐
+│  NanoPond      toroidal Cell[][], clock, VM loop, statistics          │
+│  Cell          64-nibble genome, energy, lineage, ids                 │
+│  Instruction   16 opcodes                                             │
+│  MTRandom      MT19937 (LGPL-2.1)                                     │
+└───────────────────────────────────────────────────────────────────────┘
 ```
 
-`:evolution` must never import `android.*` or `androidx.*`. This is what makes the genetic algorithm
-testable in milliseconds and impossible to entangle with the UI lifecycle. `:app` depends on
-`:evolution`; the reverse dependency does not exist.
+## 1. Cell model
 
-```
-evolution/src/main/kotlin/dev/evoui/evolution/
-├── genome/      Genome, GenomeCodec, GenomeValidator, GenomeMutator, GenomeCrossover,
-│                GenomeDistance, MutationRecord
-├── phenotype/   UiPhenotype, PhenotypeResolver, ColorMath, PondSampler
-├── fitness/     FitnessWeights, FitnessVector, FitnessEvaluator, CandidateFeedback
-├── engine/      EvolutionConfig, EvolutionEngine, Population, Individual, GenerationStats
-├── registry/    FeatureRegistry (features, widgets, destinations)
-└── util/        EvoRandom (xorshift64*), Hashing (SHA-256)
-```
+* `byte[64]` genome, one instruction per nibble, `0xF` (STOP) padding.
+* `ID`, `parentID`, `lineage`, `generation`, `energy`.
+* `setRandomGenome()` fills all 64 nibbles; `setGenome(hex)` parses a draft and pads with STOP.
+* Empty cells are all-STOP so they never produce output.
 
-```
-app/src/main/java/dev/evoui/
-├── EvoUiApplication.kt, MainActivity.kt    entry points, manual DI container
-├── data/
-│   ├── db/EvoDatabase.kt                   Room entities + DAO
-│   ├── prefs/SettingsRepository.kt         DataStore preferences
-│   ├── EvolutionRepository.kt              evolutionary state owner + persistence + export
-│   └── ContentRepository.kt                notes and tasks
-└── ui/
-    ├── EvoViewModel.kt                     state exposure, user intents, focus timer
-    ├── EvoShell.kt                         adaptive navigation shell + NavHost
-    ├── theme/EvoTheme.kt                   palette/typography/shape/spacing → Material 3
-    ├── components/EvoComponents.kt         cards, sparkline, genome preview, stat tiles
-    └── screens/                            Home, Evolution, Lab, Inspector, History,
-                                            Notes/Tasks/Focus, Settings
-```
+## 2. Virtual machine
 
-## 2. Genotype
+`NanoPond.singleStep()` picks one random cell and interprets its genome with:
 
-`Genome` is a `@Serializable` data class of seven gene blocks. Every field is bounded; every enum is
-part of the shipped binary. No field stores a class name, a lambda, a layout AST or code.
+* `reg` (byte), `pointer` (tape index, wraps at 64), `loopStack[]` and `falseLoopDepth`,
+* a 64-byte output buffer initialised to STOP,
+* one energy unit consumed per executed instruction,
+* a `MUTATION_RATE` of 5×10⁻⁶ chance per instruction of a faulty event (replace instruction, corrupt
+  register, duplicate execution, skip execution),
+* full opcode semantics for `ZERO, FWD, BACK, INC, DEC, READG, WRITEG, READB, WRITEB, LOOP, REP, TURN,
+  XCHG, KILL, SHARE, STOP`,
+* `accessAllowed()` comparing the neighbour's four-nibble logo against the register with the original
+  `BITS` table, with separate rules for destructive and cooperative access and the original random
+  threshold for cells whose `parentID == 0`.
 
-| Block | Genes |
-|---|---|
-| `TypographyGene` | family (Sans/Serif/Mono/Rounded/Condensed), scale 0.85–1.30, weight, line height 1.05–1.60, letter spacing −0.02–0.10 em, heading treatment |
-| `PaletteGene` | hue 0–360, chroma 0–0.9, harmony (analogous/complementary/split/triadic/monochrome), dark flag, neutral tint 0–0.6 |
-| `LayoutGene` | density, corner radius 0–32 dp, elevation 0–10 dp, card style, grid columns 1–3, spacing 0.8–1.3 |
-| `NavigationGene` | style (bottom bar/rail/drawer/tabs), labels on/off, icon style, ordered destinations |
-| `MotionGene` | animations on/off, duration scale 0.5–1.6, transition kind, haptics |
-| `FeaturesGene` | ordered feature identifiers + enabled set (required features enforced) |
-| `DashboardGene` | ordered widget identifiers, widget layout, header visibility |
+## 3. Reproduction and ecology
 
-Canonical encoding: JSON with `encodeDefaults = true`, `ignoreUnknownKeys = false`. The SHA-256 of that
-canonical JSON is the individual's identity, so feedback attached to a genome survives re-creation in a
-later generation.
+When the output buffer is non-`STOP`, the cell attempts to copy into the selected neighbour:
 
-## 3. Phenotype
+* neighbour must have energy and grant access,
+* the child receives a new `ID`, `parentID` = parent `ID`, the parent's `lineage`, `generation + 1`,
+* copying is faulty: replace / duplicate / skip instructions at `MUTATION_RATE`.
 
-`PhenotypeResolver.resolve(genome)` is a total function (never throws for a decodable genome) producing
-`UiPhenotype`:
+`KILL` resets a neighbour's biological state and halves the attacker's energy if the kill fails
+(`FAILED_KILL_PENALTY`). `SHARE` equalises energy. Energy and random genomes flow in every
+`INFLOW_FREQUENCY` ticks.
 
-* `ResolvedPalette` – 17 concrete ARGB colours derived from HSL tonal ranges (light and dark ramps).
-* `ResolvedTypography`, `ResolvedShapes` – type scale multipliers, corner radius, elevation, spacing.
-* `NavModel` – ordered `NavItem`s, capped at five, required destinations re-inserted.
-* `widgets`, `widgetLayout`, `showHeader`, `enabledFeatures`, `gridColumns`.
-* `ResolvedMotion` – concrete transition durations in milliseconds.
-* `ContrastReport` – WCAG ratios for text on background, secondary text, and on-primary.
+## 4. Pond geometry
 
-`isRenderable(phenotype)` re-checks that home/settings exist, at least one widget is present and
-contrast passes AA. The repository refuses to activate a genome that fails either validation or
-renderability.
+`Cell[][] pond` of size `pondSizeX × pondSizeY`. Neighbours are `(x ± 1, y)` and `(x, y ± 1)` with
+`Math.floorMod`, so the world is a torus. `NanoPondViewModel` sizes the pond from the viewport with a
+target cell size of 4 dp: `(width / (4 × density), height / (4 × density))`.
 
-Unknown identifiers are dropped rather than trusted; required capabilities (Notes, Home, Lab,
-Settings, an essential widget) are always restored. This is why a corrupted or hostile genome degrades
-into a simpler interface instead of a broken one.
+## 5. Rendering
 
-## 4. Rendering pipeline
+* `GameLoopView` (SurfaceView) drives a fixed-FPS loop on its own thread.
+* `NanoPondView.onDraw` fills the canvas grey, paints the pond black and draws one rectangle per active
+  cell; a cell is active only when `generation > 2 && energy > 0`.
+* Colours come from `NanoPondColors` with the `GENOME_PROJECTION` scheme: k-mer windows, FNV hashing,
+  vector accumulation, mean subtraction, hue projection and Oklch conversion with gamut clamping.
+* The selection marker is a cyan (`#00FFFF`) inset rectangle.
+* The viewport matrix supports one-finger pan, pinch zoom (1×…40×) around the gesture focus and tap
+  selection through the inverse matrix.
 
-```
-Room snapshot ─► EvolutionRepository.state ─► EvoViewModel.phenotype (StateFlow)
-     ─► EvoTheme (MaterialTheme) ─► EvoShell (nav style) ─► screens (widgets, order)
-```
+## 6. Lifecycle
 
-* `EvoTheme` builds a Material 3 `ColorScheme`, `Typography`, `Shapes` and a `LocalEvoSpacing`
-  composition local from the phenotype. Screens read spacing from `LocalEvoSpacing`, never from
-  hard-coded dp values.
-* `EvoShell` chooses bottom bar, rail, drawer or scrollable tabs from `NavigationGene.style`; on wide
-  windows a bottom bar is promoted to a rail (placement adapts, content still comes from the genome).
-* Navigation is a single `NavHost`; the visible items are the genome's ordered destinations. Screens
-  for hidden destinations still exist so a restored history link keeps working.
-* Insets: `enableEdgeToEdge()` plus `Scaffold` padding; `android:supportsRtl="true"` and Compose's
-  layout direction handle RTL without direction-specific code.
-* Motion: `ResolvedMotion` controls `NavHost` enter/exit transitions and exposes durations for
-  components. With animations disabled, transitions are `EnterTransition.None`.
-* Localisation: the interface is Persian and RTL-first. `EvoTheme` provides
-  `LocalLayoutDirection.Rtl`, all engine-side labels (destinations, features, widgets, objectives,
-  properties) are Persian, and navigation mirroring comes from Compose rather than manual layout.
-* Pond: `PondScreen` draws the live population on a Compose `Canvas`. `PondSampler` (pure Kotlin)
-  turns each `Individual` into a `PondOrganism` — colour from its palette, radius from its type
-  scale, speed from its motion gene and density, position from a hash of the genome. The frame loop
-  runs in `withFrameNanos`; tapping an organism opens its genome summary with an *apply* action.
+* `NanoPondViewModel` owns the pond and starts/pauses its single worker thread (`NanoPond.run()/pauze()`),
+  which joins the thread on pause — no duplicated loops, no leaked threads.
+* Pond size is fixed on first layout; rotation and configuration changes keep the simulation because the
+  view model survives them.
+* `onCleared()` pauses the pond.
+* Reset pauses, discards the pond and creates a new one of the same dimensions, then resumes if it was
+  running.
+* Genome editing pauses the simulation, seeds the edited genome, and resumes afterwards.
 
-## 5. State, persistence and recovery
+## 7. UI structure
 
-Room (schema v1, exported to `app/schemas/`):
+`NanoPondActivity` hosts a Compose `Scaffold` with:
 
-| Table | Purpose |
-|---|---|
-| `generations` | one row per generation: metrics, seed, rejected mutation count, champion hash, **full population JSON** |
-| `feedback` | per-genome ratings (`UiProperty`) and reactions (`LIKE`/`DISLIKE`/`REJECT`) |
-| `comparisons` | pairwise preferences (`winnerHash`, `loserHash`) |
-| `notes`, `tasks` | functional content, independent of evolution |
+* top app bar: play/pause, edit, overflow (help, feedback, about, reset),
+* a two-sided modal drawer: report on one side, detail on the other,
+* the pond surface as the workspace, wrapped in `BoxWithConstraints` for responsive sizing,
+* dialogs: reset confirmation, about, help, cell editor.
 
-DataStore holds: population size, base mutation rate, approval/auto-evolve flags, feedback and
-behavioural switches, the six fitness weights, the evolution seed, the active genome and the last known
-good genome.
+Persian strings replace the English text; geometry, drawer sides and interaction thresholds are unchanged.
 
-Start-up (`EvolutionRepository.initialize`):
+## 8. Deliberate omissions
 
-1. Load generations, aggregate feedback and comparisons per genome hash.
-2. Decode the latest population snapshot and re-score it (ratings may have arrived since).
-3. Resolve the active genome: stored active → last known good → champion → reference genome. Each step
-   validates and checks renderability.
-4. If nothing exists, bootstrap generation 0 and persist it.
-
-Process death mid-generation is safe: the previous generation row is already committed and no partial
-population is ever written. `fallbackToDestructiveMigration()` is acceptable at schema v1; migrations
-are listed as a roadmap item.
-
-## 6. Threading and budgets
-
-* All engine calls run in `EvolutionRepository` on `Dispatchers.Default`, guarded by a `Mutex`; the
-  main thread only observes `StateFlow`.
-* One generation at population 18 costs single-digit milliseconds of engine time; the persisted JSON
-  snapshot is the dominant cost (tens of KB).
-* Population size is bounded to 6–48, elite count to half the population, and child breeding to
-  `populationSize × 40` attempts, so a degenerate genome cannot stall the loop.
-* No `WorkManager` job is used on purpose: evolution is feedback-driven and the app has no permission
-  to run in the background. "Automatic adaptation" means one generation per app session, on demand.
-
-## 7. Safety layers
-
-1. **Registry** – a genome can only name features/widgets/destinations that exist in the APK.
-2. **Validator** – ranges, duplicates, unknown ids, required capabilities, contrast, nav size.
-3. **Repair** – deterministic `normalize()` clamps, deduplicates and restores essentials before a child
-   is validated.
-4. **Rollback** – a mutation that cannot be repaired is discarded and the parent genome is kept; the
-   rejection is counted per generation.
-5. **Activation guard** – `apply()` re-validates and refuses invalid genomes.
-6. **Last known good** – stored separately from the active genome; on a bad start-up EvoUI falls back
-   to the champion, then to the hand-written reference interface.
-7. **No code in genomes** – the only executable path is the renderer reading typed fields.
-
-## 8. Extension points
-
-* `FitnessEvaluator` takes `FitnessWeights`; adding an objective means adding an enum entry plus a
-  weighted term, and the UI renders it automatically.
-* `EvolutionEngine` is constructed with explicit collaborators, so a second engine (island model,
-  NSGA-II ranking, novelty search) can be introduced without touching persistence or UI: both speak
-  `Population`/`Individual`.
-* `Genome` blocks are independent; a new gene block requires a default, a mutator case, a distance term
-  and a renderer mapping.
-* The export format is versioned (`EvoExport.schema`), so import can migrate older files.
-
-## 9. Known limitations and next steps
-
-1. **No on-device UI test run in this environment.** Instrumented tests compile and are included, but
-   were not executed against an emulator; JVM tests cover the engine, phenotype mapping and repository
-   aggregation.
-2. **Font families are approximations.** Sans/Serif/Mono use platform families; Rounded and Condensed
-   fall back to Sans to keep the APK offline and small. A downloadable-font variant would make these
-   genes fully distinct.
-3. **Single population.** Island model, Pareto-ranked selection (the Pareto helper exists but is not
-   wired into selection) and novelty search are designed for but not enabled.
-4. **Migration.** Room uses destructive fallback at v1; a real migration path is needed before v2.
-5. **Accessibility beyond contrast.** Touch-target sizing is enforced by Material defaults rather than
-   measured per genome; a dedicated accessibility objective term would strengthen this.
-6. **No share-sheet for export.** Export copies JSON to the clipboard; a `FileProvider` share target is
-   a small follow-up.
+The former EvoUI evolutionary engine (genomes as JSON UI descriptions, fitness, selection, Room history,
+laboratory, inspector) is not present. There is no secondary evolution model, no cloud component and no
+network permission.
