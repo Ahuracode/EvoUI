@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original EvoUI artwork: an abstract genome helix. Drawn for this project, GPL-3.0. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:strokeColor="#8DE1C8"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M42,28 C68,40 40,56 66,68 C78,74 62,80 54,80" />
+    <path
+        android:strokeColor="#C9B6FF"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M66,28 C40,40 68,56 42,68 C30,74 46,80 54,80" />
+    <path
+        android:fillColor="#8DE1C8"
+        android:pathData="M52,36 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+    <path
+        android:fillColor="#C9B6FF"
+        android:pathData="M52,52 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+    <path
+        android:fillColor="#FFE39B"
+        android:pathData="M52,68 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+</vector>
