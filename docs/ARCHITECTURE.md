@@ -17,7 +17,7 @@ world snapshots and events, the core knows nothing about Android.
 │                   events, stats                                      │
 ├───────────────────────────────────────────────────────────────────────┤
 │  rust/evoui-core  simulation, no dependencies, deterministic/seed    │
-│  ├─ 256×256 toroidal map, fertility → terrain grid                   │
+│  ├─ 192×192 toroidal map, fertility → terrain grid                   │
 │  ├─ villages: behavioural genome, lineage, population, energy        │
 │  ├─ tick: harvest, upkeep, growth/starvation, expansion, drift       │
 │  ├─ colonization: settlers found daughter villages (mutated traits)  │

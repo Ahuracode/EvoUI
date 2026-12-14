@@ -8,7 +8,7 @@
 
 use crate::{
     terrain, village_buildings, village_layout, villager_role, BuildingKind, EventKind, Lod,
-    PlacedBuilding, Village, VillagerRole, World,
+    PlacedBuilding, Village, VillagerRole, World, EMPTY,
 };
 
 pub type Rgb = [u8; 3];
@@ -62,24 +62,64 @@ pub struct Canvas {
     pub width: usize,
     pub height: usize,
     pub pixels: Vec<Rgb>,
+    /// World-pixel origin subtracted from every draw call. Zero for a
+    /// full-world render; the view origin for a region render, so all
+    /// sprite code keeps drawing in world coordinates.
+    ox: i32,
+    oy: i32,
+    /// Region renders clip at the canvas edge instead of wrapping.
+    clip: bool,
 }
 
 impl Canvas {
     fn new(width: usize, height: usize, bg: Rgb) -> Self {
-        Canvas { width, height, pixels: vec![bg; width * height] }
+        Canvas { width, height, pixels: vec![bg; width * height], ox: 0, oy: 0, clip: false }
     }
 
     fn px(&mut self, x: i32, y: i32, color: Rgb) {
-        // Toroidal wrap so villages on the seam draw whole.
-        let x = x.rem_euclid(self.width as i32) as usize;
-        let y = y.rem_euclid(self.height as i32) as usize;
-        self.pixels[y * self.width + x] = color;
+        let (x, y) = (x - self.ox, y - self.oy);
+        if x >= 0 && y >= 0 && x < self.width as i32 && y < self.height as i32 {
+            self.pixels[y as usize * self.width + x as usize] = color;
+        } else if !self.clip {
+            // Toroidal wrap so villages on the seam draw whole.
+            let x = x.rem_euclid(self.width as i32) as usize;
+            let y = y.rem_euclid(self.height as i32) as usize;
+            self.pixels[y * self.width + x] = color;
+        }
     }
 
     fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: Rgb) {
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let (x, y) = (x - self.ox, y - self.oy);
+        // Fast path: fully inside (the common case) — fill rows directly
+        // instead of a bounds/wrap check per pixel.
+        if x >= 0 && y >= 0 && x + w <= self.width as i32 && y + h <= self.height as i32 {
+            for row in y as usize..(y + h) as usize {
+                let start = row * self.width + x as usize;
+                self.pixels[start..start + w as usize].fill(color);
+            }
+            return;
+        }
+        if self.clip {
+            let (x0, y0) = (x.max(0), y.max(0));
+            let (x1, y1) = (
+                (x + w).min(self.width as i32),
+                (y + h).min(self.height as i32),
+            );
+            if x1 <= x0 || y1 <= y0 {
+                return;
+            }
+            for row in y0..y1 {
+                let start = row as usize * self.width + x0 as usize;
+                self.pixels[start..start + (x1 - x0) as usize].fill(color);
+            }
+            return;
+        }
         for dy in 0..h {
             for dx in 0..w {
-                self.px(x + dx, y + dy, color);
+                self.px(x + self.ox + dx, y + self.oy + dy, color);
             }
         }
     }
@@ -116,8 +156,14 @@ impl Canvas {
         let (x0, y0) = (x.round() as i32, y.round() as i32);
         for dy in 0..h.round().max(1.0) as i32 {
             for dx in 0..w.round().max(1.0) as i32 {
-                let sx = (x0 + dx).rem_euclid(self.width as i32) as usize;
-                let sy = (y0 + dy).rem_euclid(self.height as i32) as usize;
+                let (sx, sy) = (x0 + dx - self.ox, y0 + dy - self.oy);
+                if self.clip
+                    && (sx < 0 || sy < 0 || sx >= self.width as i32 || sy >= self.height as i32)
+                {
+                    continue;
+                }
+                let sx = sx.rem_euclid(self.width as i32) as usize;
+                let sy = sy.rem_euclid(self.height as i32) as usize;
                 let i = sy * self.width + sx;
                 self.pixels[i] = blend(self.pixels[i], [30, 40, 26], 0.35);
             }
@@ -725,17 +771,111 @@ fn terrain_color(kind: u8, fertility: f32, x: usize, y: usize) -> Rgb {
 }
 
 /// Render the world as a pixel-art scene. `tile` = pixels per map cell
-/// (6 gives 1536×1536 for the default 256×256 map).
+/// (6 gives 1152×1152 for the default 192×192 map).
 pub fn render(world: &World, tile: usize) -> Canvas {
+    render_inner(world, tile, None)
+}
+
+/// Render only a `view_w`×`view_h` cell window whose top-left cell is
+/// (`ox`, `oy`) in world coordinates (may be negative / past the seam;
+/// the world wraps). This is the web/Android fast path: cost follows the
+/// visible area, not the whole map, so panning and zooming stay fluid.
+pub fn render_region(
+    world: &World,
+    tile: usize,
+    ox: i32,
+    oy: i32,
+    view_w: usize,
+    view_h: usize,
+) -> Canvas {
+    // Render with a 2-cell margin, then crop: tree/peak sprites lean up
+    // to a cell outside their own tile, so the exact window alone would
+    // miss sprite parts crossing its edge.
+    let m = 2i32;
+    let tile = tile.max(2);
+    let wide = render_inner(
+        world,
+        tile,
+        Some((ox - m, oy - m, view_w + 2 * m as usize, view_h + 2 * m as usize)),
+    );
+    let mut crop = Canvas::new(view_w * tile, view_h * tile, [52, 110, 190]);
+    let off = m as usize * tile;
+    for y in 0..crop.height {
+        let src = (y + off) * wide.width + off;
+        crop.pixels[y * crop.width..(y + 1) * crop.width]
+            .copy_from_slice(&wide.pixels[src..src + crop.width]);
+    }
+    crop
+}
+
+thread_local! {
+    /// Village layout cache: layout depends only on genome/building specs
+    /// and cluster radius, which change slowly, while recomputing it for
+    /// every village every frame dominated render time on the web.
+    static LAYOUT_CACHE: std::cell::RefCell<std::collections::HashMap<u32, (u64, Vec<PlacedBuilding>)>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+fn cached_layout(v: &Village) -> Vec<PlacedBuilding> {
+    let specs = village_buildings(v);
+    let mut sig = (v.cluster_radius() * 2.0) as u64;
+    for b in &specs {
+        sig = sig.wrapping_mul(31).wrapping_add(b.kind as u64 * 4 + b.variant as u64);
+    }
+    LAYOUT_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.len() > 1024 {
+            cache.clear();
+        }
+        if let Some((s, layout)) = cache.get(&v.id) {
+            if *s == sig {
+                return layout.clone();
+            }
+        }
+        let layout = cached_layout(v);
+        cache.insert(v.id, (sig, layout.clone()));
+        layout
+    })
+}
+
+fn render_inner(world: &World, tile: usize, view: Option<(i32, i32, usize, usize)>) -> Canvas {
     let (w, h) = (world.config().width, world.config().height);
     let tile = tile.max(2);
     let lod = Lod::from_tile(tile);
-    let mut c = Canvas::new(w * tile, h * tile, [52, 110, 190]);
-    let owner = world.owner_grid();
+    let (vox, voy, vw, vh) = view.unwrap_or((0, 0, w, h));
+    let mut c = Canvas::new(vw * tile, vh * tile, [52, 110, 190]);
+    if view.is_some() {
+        c.ox = vox * tile as i32;
+        c.oy = voy * tile as i32;
+        c.clip = true;
+    }
+    // Shift a world coordinate by whole worlds so it lands nearest the
+    // view centre (seam-crossing villages/events draw whole, once).
+    let shift = |coord: f32, start: i32, len: usize, world_len: usize| -> f32 {
+        if view.is_none() {
+            return coord;
+        }
+        let centre = start as f32 + len as f32 / 2.0;
+        let wl = world_len as f32;
+        coord + ((centre - coord) / wl).round() * wl
+    };
+    let in_view = |x: f32, y: f32, margin: f32| -> bool {
+        view.is_none()
+            || (x >= vox as f32 - margin
+                && x <= (vox + vw as i32) as f32 + margin
+                && y >= voy as f32 - margin
+                && y <= (voy + vh as i32) as f32 + margin)
+    };
+    let owner = world.owner_raw();
     let terrain_grid = world.terrain_grid();
     let fertility = world.fertility_grid();
-    let by_id: std::collections::HashMap<u32, &Village> =
-        world.alive_villages().map(|v| (v.id, v)).collect();
+    // Lineage tint per village id, computed once (hsl per owned cell was
+    // a measurable slice of frame time).
+    let max_id = world.alive_villages().map(|v| v.id).max().unwrap_or(0) as usize;
+    let mut tint: Vec<Option<Rgb>> = vec![None; max_id + 1];
+    for v in world.alive_villages() {
+        tint[v.id as usize] = Some(hsl(v.hue(), 0.65, 0.5));
+    }
 
     // Cells near a village centre stay clear of trees/peaks so houses,
     // plaza and paths are never covered (pixel-village readability).
@@ -755,28 +895,31 @@ pub fn render(world: &World, tile: usize) -> Canvas {
     }
 
     // --- terrain + territory tint + fields ---------------------------------
-    for y in 0..h {
-        for x in 0..w {
+    for vy in 0..vh {
+        for vx in 0..vw {
+            let x = (vox + vx as i32).rem_euclid(w as i32) as usize;
+            let y = (voy + vy as i32).rem_euclid(h as i32) as usize;
             let i = y * w + x;
             let kind = terrain_grid[i];
             let mut color = terrain_color(kind, fertility[i], x, y);
             let o = owner[i];
-            if o >= 0 {
-                if let Some(v) = by_id.get(&(o as u32)) {
+            if o != EMPTY {
+                if let Some(Some(t)) = tint.get(o as usize) {
                     // Subtle lineage tint so borders stay readable.
-                    color = blend(color, hsl(v.hue(), 0.65, 0.5), 0.10);
+                    color = blend(color, *t, 0.10);
                 }
             }
-            c.rect((x * tile) as i32, (y * tile) as i32, tile as i32, tile as i32, color);
-            let px = (x * tile) as i32;
+            let px = (vox + vx as i32) * tile as i32;
+            let py = (voy + vy as i32) * tile as i32;
+            c.rect(px, py, tile as i32, tile as i32, color);
             // Texture variation + biome edge blending (Stardew principle:
             // soft transitions, never a hard flat colour step). Skipped at
             // whole-map LOD where it would only be noise.
-            if lod != Lod::WholeMap {
+            if lod == Lod::Close {
                 let th = hash2(x as i32, y as i32, 4242);
                 let speck = |c: &mut Canvas, dx: i32, dy: i32, col: Rgb| {
                     if dx >= 0 && dy >= 0 && dx < tile as i32 && dy < tile as i32 {
-                        c.px(px + dx, (y * tile) as i32 + dy, col);
+                        c.px(px + dx, py + dy, col);
                     }
                 };
                 let (sx, sy) = ((th % tile as u64) as i32, ((th >> 9) % tile as u64) as i32);
@@ -800,7 +943,7 @@ pub fn render(world: &World, tile: usize) -> Canvas {
                 // shared edge with a mix of both colours (2px at close,
                 // 1px at medium), plus a dotted transition speckle.
                 let ew = if lod == Lod::Close { 2 } else { 1 };
-                let py0 = (y * tile) as i32;
+                let py0 = py;
                 let neighbours = [
                     (terrain_grid[y * w + (x + 1) % w], fertility[y * w + (x + 1) % w], 0),
                     (terrain_grid[((y + 1) % h) * w + x], fertility[((y + 1) % h) * w + x], 1),
@@ -830,7 +973,6 @@ pub fn render(world: &World, tile: usize) -> Canvas {
                     }
                 }
             }
-            let py = (y * tile) as i32;
             let hash = hash2(x as i32, y as i32, 99);
             match kind {
                 terrain::WATER => {
@@ -839,7 +981,7 @@ pub fn render(world: &World, tile: usize) -> Canvas {
                     }
                 }
                 terrain::FOREST => {
-                    if lod != Lod::WholeMap && hash % 3 != 0 && !near_village[i] {
+                    if lod == Lod::Close && hash % 3 != 0 && !near_village[i] {
                         let tp = (tile as f32 * 0.17).max(1.0);
                         c.sprite(TREE, &[('G', [46, 125, 58]), ('g', [31, 92, 42]), ('T', [96, 64, 36])],
                                  px as f32 + tile as f32 / 2.0 - 3.0 * tp,
@@ -847,7 +989,7 @@ pub fn render(world: &World, tile: usize) -> Canvas {
                     }
                 }
                 terrain::MOUNTAIN => {
-                    if lod != Lod::WholeMap && !near_village[i] {
+                    if lod == Lod::Close && !near_village[i] {
                         let pp = (tile as f32 * 0.11).max(1.0);
                         c.sprite(PEAK, &[('W', [245, 248, 252]), ('M', [122, 120, 130]), ('m', [92, 90, 100])],
                                  px as f32 + tile as f32 / 2.0 - 6.0 * pp,
@@ -856,7 +998,7 @@ pub fn render(world: &World, tile: usize) -> Canvas {
                 }
                 _ => {
                     // Owned fertile grass becomes a field with crop rows.
-                    if o >= 0 && fertility[i] > 0.88 && hash % 6 == 0 {
+                    if o != EMPTY && fertility[i] > 0.88 && hash % 6 == 0 {
                         for row in 0..3 {
                             c.rect(px, py + 1 + row * 2, tile as i32, 1, [214, 186, 74]);
                         }
@@ -867,7 +1009,7 @@ pub fn render(world: &World, tile: usize) -> Canvas {
                 }
             }
             // Territory border: darker edge where the owner changes.
-            if o >= 0 {
+            if o != EMPTY {
                 let right = owner[y * w + (x + 1) % w];
                 let down = owner[((y + 1) % h) * w + x];
                 if right != o {
@@ -891,6 +1033,11 @@ pub fn render(world: &World, tile: usize) -> Canvas {
     villages.sort_by_key(|v| v.territory());
     for v in villages {
         let (cx, cy) = v.centroid(w, h);
+        let cx = shift(cx, vox, vw, w);
+        let cy = shift(cy, voy, vh, h);
+        if !in_view(cx, cy, v.cluster_radius() + 7.0) {
+            continue;
+        }
         let (scx, scy) = (cx * tile_f, cy * tile_f);
         let roof = hsl(v.hue(), 0.72, 0.45);
         let roof_shade = hsl(v.hue(), 0.72, 0.33);
@@ -929,14 +1076,23 @@ pub fn render(world: &World, tile: usize) -> Canvas {
         // Dirt plaza (textured) + L-shaped paths plaza->doors, under all.
         let plaza_r = 1.35 * tile_f;
         for dy in -(plaza_r as i32)..=(plaza_r as i32) {
-            for dx in -(plaza_r as i32)..=(plaza_r as i32) {
-                let d = ((dx * dx + dy * dy) as f32).sqrt();
-                if d <= plaza_r {
-                    let mut col = if d <= plaza_r * 0.72 { [184, 148, 90] } else { [201, 168, 106] };
-                    if hash2(scx as i32 + dx, scy as i32 + dy, 777) % 11 == 0 {
-                        col = [168, 132, 78]; // plaza stone speckle
+            let half = (plaza_r * plaza_r - (dy * dy) as f32).max(0.0).sqrt() as i32;
+            let inner = ((plaza_r * 0.72).powi(2) - (dy * dy) as f32).max(0.0).sqrt() as i32;
+            c.rect(scx as i32 - half, scy as i32 + dy, half * 2 + 1, 1, [201, 168, 106]);
+            if inner > 0 {
+                c.rect(scx as i32 - inner, scy as i32 + dy, inner * 2 + 1, 1, [184, 148, 90]);
+            }
+            if lod == Lod::Close {
+                for dx in -half..=half {
+                    if hash2(
+                        (scx as i32 + dx).rem_euclid((w * tile) as i32),
+                        (scy as i32 + dy).rem_euclid((h * tile) as i32),
+                        777,
+                    ) % 11
+                        == 0
+                    {
+                        c.px(scx as i32 + dx, scy as i32 + dy, [168, 132, 78]);
                     }
-                    c.px(scx as i32 + dx, scy as i32 + dy, col);
                 }
             }
         }
@@ -978,7 +1134,7 @@ pub fn render(world: &World, tile: usize) -> Canvas {
         // Palisade perimeter (defense genome) with a south gate gap; the
         // gate building itself is placed on the layout grid.
         if has_wall {
-            let steps = 56;
+            let steps = if tile < 6 { 28 } else { 56 };
             for s_i in 0..steps {
                 let a = s_i as f32 / steps as f32 * std::f32::consts::TAU;
                 // Gap at the south (a = PI/2) when there is a gate.
@@ -1103,9 +1259,23 @@ pub fn render(world: &World, tile: usize) -> Canvas {
 
     // --- recent events: battles, settlers, smoke ----------------------------
     for e in world.recent_events(24) {
+        let evx = shift(e.x as f32, vox, vw, w);
+        let evy = shift(e.y as f32, voy, vh, h);
+        // Origin village shifted relative to the event cell (shortest
+        // toroidal delta), so a colonize path never streaks across the
+        // window when its endpoints sit on opposite sides of the seam.
+        let wrap_delta = |d: f32, world_len: usize| {
+            let wl = world_len as f32;
+            d - (d / wl).round() * wl
+        };
+        let efx = evx + wrap_delta(e.from_x as f32 - e.x as f32, w);
+        let efy = evy + wrap_delta(e.from_y as f32 - e.y as f32, h);
+        if !in_view(evx, evy, 4.0) && !in_view(efx, efy, 4.0) {
+            continue;
+        }
         if lod == Lod::WholeMap {
             // Event marker only: readable flash, no figures.
-            let (ex, ey) = ((e.x * tile) as i32, (e.y * tile) as i32);
+            let (ex, ey) = ((evx * tile_f) as i32, (evy * tile_f) as i32);
             let col = match e.kind {
                 EventKind::Battle | EventKind::Capture => [255, 90, 50],
                 EventKind::Colonize => [255, 200, 80],
@@ -1119,7 +1289,7 @@ pub fn render(world: &World, tile: usize) -> Canvas {
         }
         let age = tick.saturating_sub(e.tick) as f32;
         let fade = (1.0 - age / 24.0).clamp(0.0, 1.0);
-        let (ex, ey) = ((e.x * tile) as i32, (e.y * tile) as i32);
+        let (ex, ey) = ((evx * tile_f) as i32, (evy * tile_f) as i32);
         match e.kind {
             EventKind::Battle | EventKind::Capture => {
                 // Sword-flash star + two duelling stick figures.
@@ -1140,7 +1310,7 @@ pub fn render(world: &World, tile: usize) -> Canvas {
             }
             EventKind::Colonize => {
                 // Dotted settler path + caravan figures part-way along it.
-                let (fx, fy) = ((e.from_x * tile) as i32, (e.from_y * tile) as i32);
+                let (fx, fy) = ((efx * tile_f) as i32, (efy * tile_f) as i32);
                 for s in 0..=20 {
                     let t = s as f32 / 20.0;
                     let x = fx as f32 + (ex - fx) as f32 * t;
@@ -1295,10 +1465,41 @@ mod tests {
     fn terrain_grid_has_variety() {
         let w = World::new(Config::default());
         let grid = w.terrain_grid();
-        assert_eq!(grid.len(), 256 * 256);
+        assert_eq!(grid.len(), 192 * 192);
         for kind in [terrain::WATER, terrain::GRASS, terrain::FOREST, terrain::MOUNTAIN] {
             let n = grid.iter().filter(|&&t| t == kind).count();
             assert!(n > 100, "terrain {kind} too rare: {n}");
+        }
+    }
+
+    #[test]
+    fn region_render_matches_full_render_crop() {
+        let mut w = World::new(Config::default());
+        w.run(300);
+        let tile = 6;
+        let full = render(&w, tile);
+        // Window crossing the seam (negative origin) must equal the same
+        // crop of the full render, pixel for pixel.
+        let (ox, oy, vw, vh) = (-20, 150, 64, 48);
+        let region = render_region(&w, tile, ox, oy, vw, vh);
+        assert_eq!((region.width, region.height), (vw * tile, vh * tile));
+        for y in 0..region.height as i32 {
+            for x in 0..region.width as i32 {
+                let sx = (ox * tile as i32 + x).rem_euclid(full.width as i32) as usize;
+                let sy = (oy * tile as i32 + y).rem_euclid(full.height as i32) as usize;
+                // Sprites leaning across the toroidal seam overlap in a
+                // different paint order in the two renders (the region
+                // render is the continuous one); allow those pixels only.
+                let seam_x = (0 - ox) * tile as i32;
+                let seam_y = (192 - oy) * tile as i32;
+                if (x - seam_x).abs() > 2 && (y - seam_y).abs() > 2 {
+                    assert_eq!(
+                        region.pixels[y as usize * region.width + x as usize],
+                        full.pixels[sy * full.width + sx],
+                        "pixel mismatch at {x},{y}"
+                    );
+                }
+            }
         }
     }
 

@@ -1373,7 +1373,7 @@ private fun DrawScope.drawVillageLabels(
 /**
  * Whole-map identity markers: stepped colour blob (size = territory),
  * lineage flag, and an icon for the village's dominant trait — every
- * village stays recognisable with the whole 256x256 map on screen.
+ * village stays recognisable with the whole 192x192 map on screen.
  */
 private fun DrawScope.drawFarMarkers(snap: Snapshot, cell: Float, cam: Offset, w: Int, h: Int) {
     for (v in snap.villages.sortedBy { it.territory }) {

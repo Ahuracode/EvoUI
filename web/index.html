@@ -114,7 +114,17 @@
 
 <script>
 "use strict";
-const MAP = 256;                 // map is MAP x MAP cells, toroidal
+// EvoUI web: Rust simulation + pixel renderer in WebAssembly.
+// Performance model (user feedback 2026-12-15: panning/buttons lagged):
+//  * Only the visible window is rendered (evoui_render_view), never the
+//    whole map; frame size stays ~canvas size at every zoom.
+//  * Pan/zoom redraws the existing frame instantly (drawImage preview);
+//    a fresh render is throttled while interacting and refined on settle.
+//  * Simulation ticks run in a per-frame time budget, so buttons and
+//    dragging never wait behind a tick batch.
+//  * When paused and idle, the loop does no rendering at all.
+const MAP = 192;                 // map is MAP x MAP cells, toroidal
+const MARGIN = 4;                // extra cells rendered around the view
 const canvas = document.getElementById("view");
 const ctx = canvas.getContext("2d");
 ctx.imageSmoothingEnabled = false;
@@ -123,13 +133,20 @@ const fctx = frame.getContext("2d");
 
 let wasm = null, memory = null;
 let running = true;
-let ticksPerFrame = 3;
+let ticksPerSecond = 180;
 // View: centre in cell coordinates + display pixels per cell.
-let cx = MAP / 2, cy = MAP / 2, scale = 3.5;
-let frameTile = 0;               // tile size of the current RGBA frame
-let dirty = true;                // frame needs re-render
+let cx = MAP / 2, cy = MAP / 2, scale = 4;
+// Last rendered frame: cell origin + tile size it was rendered with.
+let frameOx = 0, frameOy = 0, frameTile = 0;
+let needRender = true;           // view/sim changed since last render
+let viewDirty = true;            // canvas needs a redraw (preview)
+let lastRenderAt = 0;
+let interactingUntil = 0;        // pan/zoom in progress until this time
+let tickDebt = 0, lastLoopAt = 0, lastInfoAt = 0, lastInfoTick = -1;
+let lastLargestHtml = "";
 
 const fa = n => Number(n).toLocaleString("fa-IR");
+const $ = id => document.getElementById(id);
 
 async function init() {
   const resp = await fetch("evoui_wasm.wasm");
@@ -137,120 +154,151 @@ async function init() {
   wasm = instance.exports;
   memory = wasm.memory;
   wasm.evoui_new((Math.random() * 0xffffffff) >>> 0);
-  document.getElementById("loading").hidden = true;
+  $("loading").hidden = true;
   canvas.hidden = false;
+  fitCanvas();
   fitScale();
   requestAnimationFrame(loop);
 }
 
+function fitCanvas() {
+  // Internal resolution follows the displayed size (capped), so phones
+  // don't render a 900px frame into a 360px box.
+  const css = canvas.clientWidth || 900;
+  const size = Math.max(320, Math.min(800, Math.round(css * Math.min(devicePixelRatio || 1, 1.5))));
+  if (canvas.width !== size) { canvas.width = size; canvas.height = size; }
+  clampScale();
+  needRender = viewDirty = true;
+}
+let resizeTimer = 0;
+addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(fitCanvas, 150);
+}, { passive: true });
+
 function fitScale() {
-  // Whole map fits the canvas at start.
   scale = canvas.width / MAP;
   cx = MAP / 2; cy = MAP / 2;
-  dirty = true;
+  needRender = viewDirty = true;
 }
-
-function tileForScale() {
-  // Render resolution follows zoom so close-ups stay detailed (LOD).
-  if (scale < 3) return 3;
-  if (scale < 5.5) return 5;
-  if (scale < 9) return 8;
-  return 12;
+function clampScale() {
+  scale = Math.min(30, Math.max(canvas.width / MAP, scale));
 }
+const viewCells = () => Math.min(MAP, Math.ceil(canvas.width / scale) + 1);
+const tileForScale = () => Math.max(3, Math.min(10, Math.floor(scale)));
 
-function renderFrame() {
+function renderFrame(now) {
   const tile = tileForScale();
-  const ptr = wasm.evoui_render(tile);
+  const cells = viewCells();
+  const ox = Math.floor(cx - cells / 2) - MARGIN;
+  const oy = Math.floor(cy - cells / 2) - MARGIN;
+  const size = cells + MARGIN * 2;
+  const ptr = wasm.evoui_render_view(tile, ox, oy, size, size);
   const w = wasm.evoui_frame_width(), h = wasm.evoui_frame_height();
   const len = wasm.evoui_frame_len();
-  // Re-read memory.buffer: growth detaches the old one.
-  const bytes = new Uint8ClampedArray(memory.buffer, ptr, len);
   if (frame.width !== w || frame.height !== h) { frame.width = w; frame.height = h; }
-  fctx.putImageData(new ImageData(new Uint8ClampedArray(bytes), w, h), 0, 0);
-  frameTile = tile;
-  dirty = false;
+  // ImageData directly over wasm memory: putImageData copies it out, so
+  // no extra JS-side copy of the frame is needed.
+  const view = new Uint8ClampedArray(memory.buffer, ptr, len);
+  fctx.putImageData(new ImageData(view, w, h), 0, 0);
+  frameOx = ox; frameOy = oy; frameTile = tile;
+  needRender = false;
+  lastRenderAt = now;
+  viewDirty = true;
 }
 
 function draw() {
-  const cw = canvas.width, ch = canvas.height;
-  const viewCells = cw / scale;                    // cells visible across
-  const srcCells = viewCells;                      // same in frame pixels below
-  const srcSize = srcCells * frameTile;
-  const srcX = (cx - viewCells / 2) * frameTile;
-  const srcY = (cy - (ch / scale) / 2) * frameTile;
-  const worldPx = MAP * frameTile;
+  const cw = canvas.width;
+  const cells = cw / scale;
   ctx.fillStyle = "#346ebe";
-  ctx.fillRect(0, 0, cw, ch);
-  // Toroidal wrap: draw the frame shifted by whole worlds as needed.
-  for (const ox of [-worldPx, 0, worldPx]) {
-    for (const oy of [-worldPx, 0, worldPx]) {
-      const sx = srcX + ox, sy = srcY + oy;
-      if (sx + srcSize < 0 || sy + srcSize < 0 || sx > worldPx || sy > worldPx) continue;
-      // Clip source to the frame, mapping the clip into destination space.
-      const clipX = Math.max(0, sx), clipY = Math.max(0, sy);
-      const clipW = Math.min(worldPx, sx + srcSize) - clipX;
-      const clipH = Math.min(worldPx, sy + srcSize) - clipY;
-      if (clipW <= 0 || clipH <= 0) continue;
-      const dx = (clipX - sx) / srcSize * cw;
-      const dy = (clipY - sy) / srcSize * ch;
-      const dw = clipW / srcSize * cw;
-      const dh = clipH / srcSize * ch;
-      ctx.drawImage(frame, clipX, clipY, clipW, clipH, dx, dy, dw, dh);
-    }
-  }
+  ctx.fillRect(0, 0, cw, cw);
+  if (!frameTile) return;
+  // Source window inside the last frame; during pan/zoom this preview is
+  // drawn from the existing frame, so dragging never waits for a render.
+  const srcX = (cx - cells / 2 - frameOx) * frameTile;
+  const srcY = (cy - cells / 2 - frameOy) * frameTile;
+  const srcSize = cells * frameTile;
+  ctx.drawImage(frame, srcX, srcY, srcSize, srcSize, 0, 0, cw, cw);
+  viewDirty = false;
 }
 
-let infoTimer = 0;
 function updateInfo(now) {
-  if (now - infoTimer < 400) return;
-  infoTimer = now;
+  if (now - lastInfoAt < 250) return;
+  lastInfoAt = now;
   const ptr = wasm.evoui_info();
   const len = wasm.evoui_info_len();
-  const text = new TextDecoder().decode(new Uint8Array(memory.buffer, ptr, len));
-  const info = JSON.parse(text);
-  document.getElementById("st-tick").textContent = fa(info.tick);
-  document.getElementById("st-alive").textContent = fa(info.alive);
-  document.getElementById("st-pop").textContent = fa(info.population);
-  document.getElementById("st-founded").textContent = fa(info.founded);
-  document.getElementById("st-battles").textContent = fa(info.battles);
-  document.getElementById("st-captured").textContent = fa(info.captured);
-  document.getElementById("st-extinct").textContent = fa(info.extinct);
-  const list = document.getElementById("largest");
-  list.innerHTML = info.largest.map(v =>
+  const info = JSON.parse(new TextDecoder().decode(new Uint8Array(memory.buffer, ptr, len)));
+  if (info.tick === lastInfoTick) return;
+  lastInfoTick = info.tick;
+  $("st-tick").textContent = fa(info.tick);
+  $("st-alive").textContent = fa(info.alive);
+  $("st-pop").textContent = fa(info.population);
+  $("st-founded").textContent = fa(info.founded);
+  $("st-battles").textContent = fa(info.battles);
+  $("st-captured").textContent = fa(info.captured);
+  $("st-extinct").textContent = fa(info.extinctions);
+  const html = info.largest.map(v =>
     `<li><b>${v.name}</b> — جمعیت ${fa(v.pop)}، زمین ${fa(v.land)}، نسل ${fa(v.gen)}` +
     `<span class="traits">جنگاوری ${fa(v.agg)} · باروری ${fa(v.fert)} · دفاع ${fa(v.def)} · گسترش ${fa(v.exp)} · جهش ${fa(v.mut)}</span></li>`
   ).join("");
+  if (html !== lastLargestHtml) { lastLargestHtml = html; $("largest").innerHTML = html; }
 }
 
 function loop(now) {
-  if (running) {
-    wasm.evoui_tick(ticksPerFrame);
-    dirty = true;
-  }
-  if (dirty || tileForScale() !== frameTile) renderFrame();
-  draw();
-  updateInfo(now);
   requestAnimationFrame(loop);
+  const elapsed = Math.min(100, now - (lastLoopAt || now));
+  lastLoopAt = now;
+  if (running) {
+    // Tick in a 5ms budget: at high speed the sim catches up over the
+    // next frames instead of blocking buttons/dragging in one batch.
+    tickDebt = Math.min(tickDebt + ticksPerSecond * elapsed / 1000, ticksPerSecond / 4);
+    const deadline = performance.now() + 5;
+    let didTick = false;
+    while (tickDebt >= 1 && performance.now() < deadline) {
+      const batch = Math.min(4, Math.floor(tickDebt));
+      wasm.evoui_tick(batch);
+      tickDebt -= batch;
+      didTick = true;
+    }
+    if (didTick) needRender = true;
+  }
+  // Render at most ~30/s while running, slower mid-gesture (the preview
+  // covers motion), and only on demand when paused.
+  const interacting = now < interactingUntil;
+  const minGap = interacting ? 90 : 33;
+  if (needRender && now - lastRenderAt >= minGap) renderFrame(now);
+  if (viewDirty) draw();
+  updateInfo(now);
 }
 
-// --- controls ---------------------------------------------------------------
-const pauseBtn = document.getElementById("pause");
+// --- controls (handlers only set flags; heavy work happens in loop) -------
+const pauseBtn = $("pause");
 pauseBtn.addEventListener("click", () => {
   running = !running;
   pauseBtn.textContent = running ? "⏸ توقف" : "▶ ادامه";
 });
-document.getElementById("speed").addEventListener("change", e => {
-  ticksPerFrame = Number(e.target.value);
+$("speed").addEventListener("change", e => {
+  ticksPerSecond = Number(e.target.value) * 60;
+  tickDebt = 0;
 });
-document.getElementById("new-world").addEventListener("click", () => {
-  wasm.evoui_new((Math.random() * 0xffffffff) >>> 0);
-  fitScale();
+$("new-world").addEventListener("click", e => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  // Let the button paint its pressed state before world creation runs.
+  requestAnimationFrame(() => setTimeout(() => {
+    wasm.evoui_new((Math.random() * 0xffffffff) >>> 0);
+    tickDebt = 0; lastInfoTick = -1;
+    fitScale();
+    btn.disabled = false;
+  }, 0));
 });
-document.getElementById("whole").addEventListener("click", fitScale);
+$("whole").addEventListener("click", () => { fitScale(); draw(); });
 
-// --- zoom / pan --------------------------------------------------------------
-function clampScale() {
-  scale = Math.min(28, Math.max(canvas.width / MAP, scale));
+// --- zoom / pan: preview instantly, refine render after -------------------
+function interacted() {
+  interactingUntil = performance.now() + 140;
+  needRender = true;
+  draw();                        // instant preview from the current frame
 }
 canvas.addEventListener("wheel", e => {
   e.preventDefault();
@@ -263,7 +311,7 @@ canvas.addEventListener("wheel", e => {
   clampScale();
   cx = beforeX - (mx - canvas.width / 2) / scale;
   cy = beforeY - (my - canvas.height / 2) / scale;
-  dirty = true;
+  interacted();
 }, { passive: false });
 
 const pointers = new Map();
@@ -294,14 +342,18 @@ canvas.addEventListener("pointermove", e => {
   }
   cx = ((cx % MAP) + MAP) % MAP;
   cy = ((cy % MAP) + MAP) % MAP;
+  interacted();
 });
-const endPointer = e => pointers.delete(e.pointerId);
+const endPointer = e => {
+  pointers.delete(e.pointerId);
+  interactingUntil = 0;          // refine render on the next frame
+  needRender = true;
+};
 canvas.addEventListener("pointerup", endPointer);
 canvas.addEventListener("pointercancel", endPointer);
 
 init().catch(err => {
-  document.getElementById("loading").textContent =
-    "بارگذاری WebAssembly ناموفق بود: " + err.message;
+  $("loading").textContent = "بارگذاری WebAssembly ناموفق بود: " + err.message;
 });
 </script>
 </body>

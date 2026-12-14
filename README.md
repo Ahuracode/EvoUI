@@ -1,7 +1,7 @@
 # EvoUI — دهکده‌های پیکسلی (Pixel Villages)
 
 **EvoUI is a pixel-art village world.** The app opens directly into the villages
-scene: a 256×256 toroidal map (edges wrap) inhabited by villages that mutate,
+scene: a 192×192 toroidal map (edges wrap) inhabited by villages that mutate,
 found daughter villages and battle each other for land. The simulation core is
 written in **Rust**; the Android app (Jetpack Compose) renders it as a living
 pixel-art scene with a Persian interface.
@@ -102,7 +102,7 @@ needed to obtain the APK.
 ```bash
 cd rust
 cargo test --workspace                    # mutation, colonization, battles, determinism, wrap
-cargo run --release -p evoui-core -- 1400 42 256 villages.png  # + pixel-art PNG snapshot
+cargo run --release -p evoui-core -- 1400 42 192 villages.png  # + pixel-art PNG snapshot
 ```
 
 - Android native build: CI installs the NDK and runs `tools/build-rust-android.sh`

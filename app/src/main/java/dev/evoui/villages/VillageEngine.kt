@@ -82,10 +82,10 @@ data class VillageStats(
 
 /** One simulation world; close it when the screen goes away. */
 class VillageWorld(
-    val width: Int = 256,
-    val height: Int = 256,
+    val width: Int = 192,
+    val height: Int = 192,
     seed: Long = System.nanoTime(),
-    initialVillages: Int = 24,
+    initialVillages: Int = 16,
 ) : AutoCloseable {
 
     private var handle: Long =

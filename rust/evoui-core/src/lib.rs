@@ -572,10 +572,10 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            width: 256,
-            height: 256,
-            initial_villages: 24,
-            max_villages: 400,
+            width: 192,
+            height: 192,
+            initial_villages: 16,
+            max_villages: 260,
             seed: 42,
         }
     }
@@ -629,7 +629,7 @@ pub struct Event {
     pub other: u32,
 }
 
-const EMPTY: u32 = u32::MAX;
+pub(crate) const EMPTY: u32 = u32::MAX;
 /// People one territory cell can support.
 const CAPACITY_PER_CELL: f32 = 12.0;
 /// Population needed before a village sends out settlers.
@@ -759,6 +759,11 @@ impl World {
     }
 
     /// Owner grid as village ids, -1 for empty land. Row-major.
+    /// Raw owner ids (`EMPTY` = unclaimed); renderer fast path, no alloc.
+    pub(crate) fn owner_raw(&self) -> &[u32] {
+        &self.owner
+    }
+
     pub fn owner_grid(&self) -> Vec<i32> {
         self.owner
             .iter()
@@ -1373,7 +1378,7 @@ mod tests {
 
     #[test]
     fn big_map_runs_and_fills() {
-        let mut w = World::new(Config::default()); // 256x256
+        let mut w = World::new(Config::default()); // 192x192
         w.run(800);
         let s = w.stats();
         assert!(s.villages_alive > 10, "alive={}", s.villages_alive);

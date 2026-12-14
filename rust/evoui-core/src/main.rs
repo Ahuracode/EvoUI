@@ -10,7 +10,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let ticks: u64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(3000);
     let seed: u64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(42);
-    let size: usize = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(256);
+    let size: usize = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(192);
 
     let mut world = World::new(Config {
         width: size,

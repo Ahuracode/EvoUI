@@ -16,7 +16,7 @@
 //! so JS must copy/read before calling again (and re-read `memory.buffer`
 //! after every call, since growth detaches it).
 
-use evoui_core::render::render;
+use evoui_core::render::{render, render_region};
 use evoui_core::{Config, World};
 use std::cell::RefCell;
 
@@ -69,20 +69,43 @@ pub extern "C" fn evoui_tick(n: u32) {
     with_state(|s| s.world.run(n as u64));
 }
 
+fn store_frame(s: &mut State, canvas: evoui_core::render::Canvas) -> *const u8 {
+    s.frame_w = canvas.width;
+    s.frame_h = canvas.height;
+    s.frame.resize(canvas.pixels.len() * 4, 255);
+    for (dst, [r, g, b]) in s.frame.chunks_exact_mut(4).zip(&canvas.pixels) {
+        dst[0] = *r;
+        dst[1] = *g;
+        dst[2] = *b;
+    }
+    s.frame.as_ptr()
+}
+
 /// Render the whole world at `tile` pixels per cell into an RGBA buffer.
 /// Returns a pointer to the buffer (length via `evoui_frame_len`).
 #[no_mangle]
 pub extern "C" fn evoui_render(tile: u32) -> *const u8 {
     with_state(|s| {
         let canvas = render(&s.world, (tile as usize).clamp(2, 12));
-        s.frame_w = canvas.width;
-        s.frame_h = canvas.height;
-        s.frame.clear();
-        s.frame.reserve(canvas.pixels.len() * 4);
-        for [r, g, b] in &canvas.pixels {
-            s.frame.extend_from_slice(&[*r, *g, *b, 255]);
-        }
-        s.frame.as_ptr()
+        store_frame(s, canvas)
+    })
+}
+
+/// Render only the visible window: `view_w`×`view_h` cells starting at
+/// world cell (`ox`, `oy`) (wraps toroidally). Cost follows the viewport,
+/// not the map — this is what the web page calls every frame.
+#[no_mangle]
+pub extern "C" fn evoui_render_view(tile: u32, ox: i32, oy: i32, view_w: u32, view_h: u32) -> *const u8 {
+    with_state(|s| {
+        let canvas = render_region(
+            &s.world,
+            (tile as usize).clamp(2, 12),
+            ox,
+            oy,
+            (view_w as usize).clamp(1, 512),
+            (view_h as usize).clamp(1, 512),
+        );
+        store_frame(s, canvas)
     })
 }
 
@@ -163,9 +186,14 @@ mod tests {
         evoui_tick(10);
         let ptr = evoui_render(3);
         assert!(!ptr.is_null());
-        assert_eq!(evoui_frame_width(), 256 * 3);
-        assert_eq!(evoui_frame_height(), 256 * 3);
-        assert_eq!(evoui_frame_len(), 256 * 3 * 256 * 3 * 4);
+        assert_eq!(evoui_frame_width(), 192 * 3);
+        assert_eq!(evoui_frame_height(), 192 * 3);
+        assert_eq!(evoui_frame_len(), 192 * 3 * 192 * 3 * 4);
+        let view_ptr = evoui_render_view(6, -10, 170, 64, 64);
+        assert!(!view_ptr.is_null());
+        assert_eq!(evoui_frame_width(), 64 * 6);
+        assert_eq!(evoui_frame_height(), 64 * 6);
+        assert_eq!(evoui_frame_len(), 64 * 6 * 64 * 6 * 4);
         let info_ptr = evoui_info();
         let len = evoui_info_len() as usize;
         assert!(len > 50);

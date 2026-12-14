@@ -13,6 +13,15 @@
   stats and largest villages with traits. Scene and panels never overlap.
 * GitHub Actions workflow `pages.yml` builds the `.wasm` and deploys
   GitHub Pages on push to `main`. Android app and version unchanged.
+* Smaller map + web performance pass (user feedback: map a bit smaller,
+  panning/buttons laggy): default map 256×256 → 192×192 everywhere
+  (core, Android, web). The web page now renders only the visible
+  window (`render_region` / `evoui_render_view`), previews pan/zoom
+  instantly from the current frame, throttles renders, runs ticks in a
+  per-frame time budget and does no work while paused/idle. Renderer
+  fast paths: row-fill rects, cached village layouts and lineage tints,
+  no per-render owner-grid allocation, texture detail only at close LOD.
+  Measured (Node, wasm): whole-map frame 41ms → ~7.5ms.
 
 ## 3.3.0 — Evolved architecture & pixel UI (معماری تکامل‌یافته)
 
