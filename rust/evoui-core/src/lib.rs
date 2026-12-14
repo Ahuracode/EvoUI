@@ -152,6 +152,14 @@ impl Village {
         (2 + by_pop + by_land).clamp(2, 26)
     }
 
+    /// Radius (in map cells) of the built-up cluster around the plaza.
+    /// Shared by renderers so layout, walls and patrols agree.
+    pub fn cluster_radius(&self) -> f32 {
+        // Capped: a huge territory becomes a denser city, not a sparse
+        // sprawl that merges into neighbouring villages.
+        ((self.territory() as f32 / std::f32::consts::PI).sqrt() * 0.62).clamp(2.6, 9.0)
+    }
+
     /// Territory centroid in map coordinates, unwrapped around the
     /// founding centre so toroidal villages do not smear across the map.
     pub fn centroid(&self, width: usize, height: usize) -> (f32, f32) {
@@ -181,6 +189,374 @@ impl Village {
         let mut h = (self.lineage as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         h ^= h >> 29;
         (h % 360) as f32 / 360.0
+    }
+}
+
+
+// --- Genome-evolved architecture (shared spec for Rust + Android) --------
+//
+// Design principles only (original sprites, no copied assets): building
+// variety in the spirit of Necesse, village layout/growth in the spirit of
+// Songs of Syx, defence in the spirit of Necesse, territory/identity
+// readability in the spirit of RimWorld. A village's genome visibly shapes
+// its architecture:
+//
+//   fertility  high -> farms, gardens, barns, granary
+//   defense    high -> watchtowers, palisade walls, a gate
+//   expansion  high -> scattered outbuildings beyond the ring + paths
+//   aggression high -> military camp, banners, training yard
+//   generation/lineage -> roof variant (0..4) and flag variant (0..4),
+//                         so kin villages look related but not identical
+//
+// `village_buildings` is the composition (what exists); `village_layout`
+// places it on the spaced plaza grid (where). Both are pure functions of
+// the village, so every renderer mirrors the same village.
+
+/// Kinds of building a village cluster can show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BuildingKind {
+    House,
+    Barn,
+    Granary,
+    Farm,
+    Garden,
+    Workshop,
+    Shrine,
+    MarketStall,
+    Tower,
+    Wall,
+    Gate,
+    MilitaryCamp,
+    Banner,
+    TrainingYard,
+    Outbuilding,
+}
+
+impl BuildingKind {
+    /// Footprint in map cells (width, height). Every footprint fits the
+    /// 3.0 x 2.7 layout grid, so distinct slots can never overlap.
+    pub fn footprint(&self) -> (f32, f32) {
+        match self {
+            BuildingKind::Farm | BuildingKind::Garden | BuildingKind::TrainingYard => (2.7, 2.0),
+            BuildingKind::Tower | BuildingKind::Shrine | BuildingKind::Banner => (1.4, 2.4),
+            BuildingKind::Gate => (2.2, 2.0),
+            BuildingKind::Wall => (2.7, 0.8),
+            _ => (2.6, 2.2),
+        }
+    }
+    /// True for buildings that belong on the outer ring / perimeter.
+    pub fn is_outer(&self) -> bool {
+        matches!(
+            self,
+            BuildingKind::Farm
+                | BuildingKind::Garden
+                | BuildingKind::Tower
+                | BuildingKind::Gate
+                | BuildingKind::MilitaryCamp
+                | BuildingKind::TrainingYard
+                | BuildingKind::Outbuilding
+        )
+    }
+}
+
+/// One building in a village composition. `variant` (0..4) selects the
+/// roof/flag/sprite variant derived from lineage + generation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BuildingSpec {
+    pub kind: BuildingKind,
+    pub variant: u8,
+}
+
+/// A building placed on the plaza grid. `dx`/`dy` are offsets in map cells
+/// from the village centroid (plaza centre); the footprint is centred on
+/// `(dx, dy)` horizontally and its base sits at `dy`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlacedBuilding {
+    pub kind: BuildingKind,
+    pub variant: u8,
+    pub dx: f32,
+    pub dy: f32,
+}
+
+impl PlacedBuilding {
+    /// Axis-aligned rect (x0, y0, x1, y1) in cell offsets, for overlap tests.
+    pub fn rect(&self) -> (f32, f32, f32, f32) {
+        let (w, h) = self.kind.footprint();
+        (self.dx - w / 2.0, self.dy - h, self.dx + w / 2.0, self.dy)
+    }
+}
+
+/// Roof variant 0..4 from lineage + generation: kin share a family look,
+/// later generations drift to neighbouring variants.
+pub fn roof_variant(v: &Village) -> u8 {
+    ((v.lineage.wrapping_add(v.generation.wrapping_mul(1))) % 4) as u8
+}
+
+/// Flag/banner variant 0..4 from lineage alone (stable across generations,
+/// so a lineage's banner is recognisable on the whole map).
+pub fn flag_variant(v: &Village) -> u8 {
+    ((v.lineage.wrapping_mul(7).wrapping_add(1)) % 4) as u8
+}
+
+/// Deterministic building composition for a village, from its genome,
+/// generation, lineage, population and territory. Special (non-house)
+/// buildings come first in priority order; houses fill the rest.
+/// Thresholds (trait in [0,1]):
+///   fertility  >= .55 farm+garden, >= .70 +barn+granary+2nd farm,
+///              >= .85 +2nd garden+2nd barn
+///   defense    >= .55 tower, >= .70 +gate+wall, >= .85 +2nd tower
+///   aggression >= .55 2 banners, >= .70 +camp+training yard, >= .85 +2 banners
+///   expansion  >= .60 1 outbuilding, >= .75 3, >= .90 5
+///   workshop: pop > 600 or land > 80; shrine: gen >= 2 or pop > 900;
+///   market stall: pop > 1000, or (expansion >= .65 and pop > 600).
+pub fn village_buildings(v: &Village) -> Vec<BuildingSpec> {
+    let t = &v.traits;
+    let rv = roof_variant(v);
+    let fv = flag_variant(v);
+    let mut out: Vec<BuildingSpec> = Vec::new();
+    let mut push = |kind: BuildingKind, n: usize, variant: u8| {
+        for i in 0..n {
+            out.push(BuildingSpec { kind, variant: (variant + i as u8) % 4 });
+        }
+    };
+    // Civic core first (nearest the plaza in layout).
+    if v.generation >= 2 || v.population > 900.0 {
+        push(BuildingKind::Shrine, 1, fv);
+    }
+    if v.population > 1000.0 || (t.expansion >= 0.65 && v.population > 600.0) {
+        push(BuildingKind::MarketStall, 1, rv);
+    }
+    if v.population > 600.0 || v.territory() > 80 {
+        push(BuildingKind::Workshop, 1, rv);
+    }
+    // Fertility -> food architecture.
+    if t.fertility >= 0.55 {
+        push(BuildingKind::Farm, 1, rv);
+        push(BuildingKind::Garden, 1, rv);
+    }
+    if t.fertility >= 0.70 {
+        push(BuildingKind::Barn, 1, rv);
+        push(BuildingKind::Granary, 1, rv);
+        push(BuildingKind::Farm, 1, rv + 1);
+    }
+    if t.fertility >= 0.85 {
+        push(BuildingKind::Garden, 1, rv + 1);
+        push(BuildingKind::Barn, 1, rv + 1);
+    }
+    // Defense -> towers, gate, palisade.
+    if t.defense >= 0.55 {
+        push(BuildingKind::Tower, 1, fv);
+    }
+    if t.defense >= 0.70 {
+        push(BuildingKind::Gate, 1, fv);
+        push(BuildingKind::Wall, 1, fv);
+    }
+    if t.defense >= 0.85 {
+        push(BuildingKind::Tower, 1, fv + 1);
+    }
+    // Aggression -> military architecture.
+    if t.aggression >= 0.55 {
+        push(BuildingKind::Banner, 2, fv);
+    }
+    if t.aggression >= 0.70 {
+        push(BuildingKind::MilitaryCamp, 1, fv);
+        push(BuildingKind::TrainingYard, 1, fv);
+    }
+    if t.aggression >= 0.85 {
+        push(BuildingKind::Banner, 2, fv + 1);
+    }
+    // Expansion -> scattered outbuildings beyond the ring.
+    let outbuildings = if t.expansion >= 0.90 {
+        5
+    } else if t.expansion >= 0.75 {
+        3
+    } else if t.expansion >= 0.60 {
+        1
+    } else {
+        0
+    };
+    push(BuildingKind::Outbuilding, outbuildings, rv);
+    // Houses last; layout caps the total to the slots that fit.
+    push(BuildingKind::House, v.houses(), rv);
+    out
+}
+
+/// Count of one kind in a composition (Android-mirror friendly).
+pub fn building_count(specs: &[BuildingSpec], kind: BuildingKind) -> usize {
+    specs.iter().filter(|b| b.kind == kind).count()
+}
+
+/// Place a village's buildings on the spaced plaza grid: slots every
+/// 3.0 x 2.7 cells (footprints fit inside, so no two placed buildings
+/// overlap), plaza slot kept clear, civic buildings nearest the plaza,
+/// farms/towers/camp on the outer ring, outbuildings scattered beyond it
+/// (expansion villages reach further). Deterministic jitter from village
+/// id + slot keeps villages from looking stamped, without breaking the
+/// spacing guarantee (jitter <= 0.12 cells, grid slack >= 0.3 cells).
+pub fn village_layout(v: &Village) -> Vec<PlacedBuilding> {
+    let specs = village_buildings(v);
+    let radius = v.cluster_radius();
+    let reach = radius + if v.traits.expansion >= 0.60 { 3.4 } else { 1.2 };
+    // Candidate slots, nearest first.
+    let mut slots: Vec<(f32, f32)> = Vec::new();
+    let grid_r = (reach / 2.7) as i32 + 2;
+    for gy in -grid_r..=grid_r {
+        for gx in -grid_r..=grid_r {
+            if gx == 0 && gy == 0 {
+                continue; // plaza + well
+            }
+            if gx == 0 && gy == 1 {
+                continue; // south approach: tall sprites here would cover the plaza
+            }
+            let seed = (v.id as u64).wrapping_mul(131)
+                .wrapping_add(((gx * 17 + gy * 41) as i64) as u64);
+            let jx = (crate::render::prand_pub(seed) - 0.5) * 0.24;
+            let jy = (crate::render::prand_pub(seed ^ 0x9E37) - 0.5) * 0.16;
+            let (dx, dy) = (gx as f32 * 3.0 + jx, gy as f32 * 2.7 + jy);
+            if (dx * dx + dy * dy).sqrt() <= reach {
+                slots.push((dx, dy));
+            }
+        }
+    }
+    slots.sort_by(|a, b| {
+        (a.0 * a.0 + a.1 * a.1).partial_cmp(&(b.0 * b.0 + b.1 * b.1)).unwrap()
+    });
+    // Zone preference: inner kinds take nearest slots, outer kinds take the
+    // farthest slots that still sit inside the ring, outbuildings the
+    // farthest of all. Wall is drawn as a perimeter arc by renderers, so
+    // it is composition-only and takes no slot.
+    let mut used = vec![false; slots.len()];
+    let mut placed: Vec<PlacedBuilding> = Vec::new();
+    let take_slot = |used: &mut Vec<bool>, outer: bool, far: bool| -> Option<(f32, f32)> {
+        let idxs: Vec<usize> = if far || outer {
+            (0..slots.len()).rev().collect()
+        } else {
+            (0..slots.len()).collect()
+        };
+        for i in idxs {
+            if used[i] {
+                continue;
+            }
+            let (dx, dy) = slots[i];
+            let d = (dx * dx + dy * dy).sqrt();
+            let ok = if far {
+                d > radius + 0.8
+            } else if outer {
+                d > radius * 0.45
+            } else {
+                true
+            };
+            if ok {
+                used[i] = true;
+                return Some((dx, dy));
+            }
+        }
+        // Fallback: any free slot (small villages still show their genome).
+        for i in 0..slots.len() {
+            if !used[i] {
+                used[i] = true;
+                return Some(slots[i]);
+            }
+        }
+        None
+    };
+    for spec in &specs {
+        if spec.kind == BuildingKind::Wall {
+            continue;
+        }
+        let far = spec.kind == BuildingKind::Outbuilding;
+        let outer = spec.kind.is_outer() && !far;
+        // Houses yield slots to genome buildings: stop once slots run out,
+        // but always keep at least the specials already placed.
+        if let Some((dx, dy)) = take_slot(&mut used, outer, far) {
+            placed.push(PlacedBuilding { kind: spec.kind, variant: spec.variant, dx, dy });
+        }
+    }
+    placed
+}
+
+// --- Zoom level-of-detail ---------------------------------------------------
+//
+// Readability at every zoom (RimWorld principle): close shows full pixel
+// sprites and role animation, medium simplifies buildings to silhouettes,
+// whole-map keeps only identity markers (flag + colour blob) per village.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lod {
+    Close,
+    Medium,
+    WholeMap,
+}
+
+impl Lod {
+    /// From render scale in screen pixels per map cell.
+    /// `>= 8` Close, `>= 3.5` Medium, below that WholeMap.
+    pub fn from_scale(px_per_cell: f32) -> Lod {
+        if px_per_cell >= 8.0 {
+            Lod::Close
+        } else if px_per_cell >= 3.5 {
+            Lod::Medium
+        } else {
+            Lod::WholeMap
+        }
+    }
+    pub fn from_tile(tile: usize) -> Lod {
+        Lod::from_scale(tile as f32)
+    }
+}
+
+// --- Villager roles ---------------------------------------------------------
+//
+// Role animation principles (Necesse + Stardew): each role walks a route
+// tied to its job instead of orbiting the plaza — farmers home<->field
+// with a tool swing, soldiers patrol the wall, migrants walk the road out
+// of the village with a pack/cart, builders go plaza<->workshop/houses,
+// woodcutters head to the treeline.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VillagerRole {
+    Farmer,
+    Soldier,
+    Migrant,
+    Builder,
+    Woodcutter,
+    Villager,
+}
+
+/// Deterministic role for the `index`-th animated villager of a village.
+/// The first roles are guaranteed so every village reads as alive; extra
+/// soldiers/farmers appear with high aggression/defense/fertility.
+pub fn villager_role(v: &Village, index: usize) -> VillagerRole {
+    let t = &v.traits;
+    match index {
+        0 => VillagerRole::Farmer,
+        1 => {
+            if t.aggression >= 0.40 || t.defense >= 0.50 {
+                VillagerRole::Soldier
+            } else {
+                VillagerRole::Builder
+            }
+        }
+        2 => VillagerRole::Migrant,
+        3 => VillagerRole::Builder,
+        4 => VillagerRole::Woodcutter,
+        5 => {
+            if t.aggression >= 0.65 {
+                VillagerRole::Soldier
+            } else if t.fertility >= 0.60 {
+                VillagerRole::Farmer
+            } else {
+                VillagerRole::Villager
+            }
+        }
+        6 => {
+            if t.fertility >= 0.70 {
+                VillagerRole::Farmer
+            } else {
+                VillagerRole::Villager
+            }
+        }
+        _ => VillagerRole::Villager,
     }
 }
 
@@ -1020,5 +1396,147 @@ mod tests {
         assert!(!w.villages[id as usize].alive);
         assert_eq!(w.stats().extinctions, 1);
         assert!(w.owner_grid().iter().all(|&o| o == -1));
+    }
+
+    fn test_village(traits: Traits, population: f32, land: usize) -> Village {
+        Village {
+            id: 7,
+            parent: None,
+            lineage: 3,
+            generation: 2,
+            name: "test".into(),
+            center: (50, 50),
+            population,
+            energy: 1000.0,
+            traits,
+            age_ticks: 0,
+            alive: true,
+            cells: (0..land).collect(),
+            fertility_sum: 0.0,
+        }
+    }
+
+    fn calm() -> Traits {
+        Traits { aggression: 0.2, fertility: 0.3, defense: 0.2, expansion: 0.3, mutation_rate: 0.1 }
+    }
+
+    #[test]
+    fn high_fertility_yields_farms_barns_granary() {
+        let v = test_village(Traits { fertility: 0.92, ..calm() }, 2000.0, 500);
+        let specs = village_buildings(&v);
+        assert!(building_count(&specs, BuildingKind::Farm) >= 2);
+        assert!(building_count(&specs, BuildingKind::Garden) >= 2);
+        assert!(building_count(&specs, BuildingKind::Barn) >= 1);
+        assert_eq!(building_count(&specs, BuildingKind::Granary), 1);
+        // A low-fertility village gets none of them.
+        let poor = village_buildings(&test_village(calm(), 2000.0, 500));
+        assert_eq!(building_count(&poor, BuildingKind::Farm), 0);
+        assert_eq!(building_count(&poor, BuildingKind::Barn), 0);
+    }
+
+    #[test]
+    fn high_defense_yields_towers_gate_wall() {
+        let v = test_village(Traits { defense: 0.92, ..calm() }, 2000.0, 500);
+        let specs = village_buildings(&v);
+        assert!(building_count(&specs, BuildingKind::Tower) >= 2);
+        assert_eq!(building_count(&specs, BuildingKind::Gate), 1);
+        assert_eq!(building_count(&specs, BuildingKind::Wall), 1);
+        let open = village_buildings(&test_village(calm(), 2000.0, 500));
+        assert_eq!(building_count(&open, BuildingKind::Tower), 0);
+        assert_eq!(building_count(&open, BuildingKind::Gate), 0);
+    }
+
+    #[test]
+    fn high_aggression_yields_camp_banners_training() {
+        let v = test_village(Traits { aggression: 0.92, ..calm() }, 2000.0, 500);
+        let specs = village_buildings(&v);
+        assert_eq!(building_count(&specs, BuildingKind::MilitaryCamp), 1);
+        assert_eq!(building_count(&specs, BuildingKind::TrainingYard), 1);
+        assert!(building_count(&specs, BuildingKind::Banner) >= 4);
+        let peaceful = village_buildings(&test_village(calm(), 2000.0, 500));
+        assert_eq!(building_count(&peaceful, BuildingKind::MilitaryCamp), 0);
+        assert_eq!(building_count(&peaceful, BuildingKind::Banner), 0);
+    }
+
+    #[test]
+    fn high_expansion_yields_scattered_outbuildings() {
+        let v = test_village(Traits { expansion: 0.95, ..calm() }, 2000.0, 500);
+        assert_eq!(building_count(&village_buildings(&v), BuildingKind::Outbuilding), 5);
+        let layout = village_layout(&v);
+        let radius = v.cluster_radius();
+        for b in layout.iter().filter(|b| b.kind == BuildingKind::Outbuilding) {
+            assert!(
+                (b.dx * b.dx + b.dy * b.dy).sqrt() > radius,
+                "outbuilding not scattered beyond the ring: {b:?} radius {radius}"
+            );
+        }
+    }
+
+    #[test]
+    fn layout_never_overlaps_and_is_deterministic() {
+        // Extreme genome: every building type at once, several sizes.
+        let extreme = Traits {
+            aggression: 0.95, fertility: 0.95, defense: 0.95,
+            expansion: 0.95, mutation_rate: 0.1,
+        };
+        for land in [30usize, 120, 500, 2000] {
+            let v = test_village(extreme, 3000.0, land);
+            let layout = village_layout(&v);
+            assert_eq!(layout, village_layout(&v), "layout not deterministic");
+            assert!(!layout.is_empty());
+            for i in 0..layout.len() {
+                let (ax0, ay0, ax1, ay1) = layout[i].rect();
+                // Plaza stays clear.
+                assert!(
+                    !(ax0 < 0.9 && ax1 > -0.9 && ay0 < 0.9 && ay1 > -0.9),
+                    "building on the plaza: {:?}", layout[i]
+                );
+                for j in i + 1..layout.len() {
+                    let (bx0, by0, bx1, by1) = layout[j].rect();
+                    let overlap = ax0 < bx1 && bx0 < ax1 && ay0 < by1 && by0 < ay1;
+                    assert!(!overlap, "overlap land={land}: {:?} vs {:?}", layout[i], layout[j]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn generation_and_lineage_change_variants() {
+        let mut v = test_village(calm(), 2000.0, 500);
+        let (r0, f0) = (roof_variant(&v), flag_variant(&v));
+        v.generation += 1;
+        assert_ne!(roof_variant(&v), r0, "generation must drift the roof variant");
+        assert_eq!(flag_variant(&v), f0, "flag variant is lineage-stable");
+        v.lineage += 1;
+        assert_ne!(flag_variant(&v), f0, "lineage must change the flag variant");
+        assert!(roof_variant(&v) < 4 && flag_variant(&v) < 4);
+    }
+
+    #[test]
+    fn lod_thresholds() {
+        assert_eq!(Lod::from_scale(12.0), Lod::Close);
+        assert_eq!(Lod::from_scale(8.0), Lod::Close);
+        assert_eq!(Lod::from_scale(7.9), Lod::Medium);
+        assert_eq!(Lod::from_scale(3.5), Lod::Medium);
+        assert_eq!(Lod::from_scale(3.4), Lod::WholeMap);
+        assert_eq!(Lod::from_scale(1.0), Lod::WholeMap);
+        assert_eq!(Lod::from_tile(12), Lod::Close);
+        assert_eq!(Lod::from_tile(5), Lod::Medium);
+        assert_eq!(Lod::from_tile(3), Lod::WholeMap);
+    }
+
+    #[test]
+    fn roles_cover_jobs_and_follow_genome() {
+        let warlike = test_village(Traits { aggression: 0.9, fertility: 0.9, ..calm() }, 2000.0, 500);
+        let roles: Vec<VillagerRole> = (0..8).map(|i| villager_role(&warlike, i)).collect();
+        for want in [
+            VillagerRole::Farmer, VillagerRole::Soldier, VillagerRole::Migrant,
+            VillagerRole::Builder, VillagerRole::Woodcutter,
+        ] {
+            assert!(roles.contains(&want), "missing role {want:?} in {roles:?}");
+        }
+        assert_eq!(roles.iter().filter(|r| **r == VillagerRole::Soldier).count(), 2);
+        let peaceful = test_village(calm(), 2000.0, 500);
+        assert_eq!(villager_role(&peaceful, 1), VillagerRole::Builder);
     }
 }

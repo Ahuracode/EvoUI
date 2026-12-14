@@ -6,7 +6,10 @@
 //! sprites; this module powers the CLI demo snapshot so the world can be
 //! seen without a phone.
 
-use crate::{terrain, EventKind, Village, World};
+use crate::{
+    terrain, village_buildings, village_layout, villager_role, BuildingKind, EventKind, Lod,
+    PlacedBuilding, Village, VillagerRole, World,
+};
 
 pub type Rgb = [u8; 3];
 
@@ -47,6 +50,10 @@ fn hash2(x: i32, y: i32, salt: u64) -> u64 {
 }
 
 /// Deterministic pseudo-random in [0,1) for visual placement only.
+pub(crate) fn prand_pub(seed: u64) -> f32 {
+    prand(seed)
+}
+
 fn prand(seed: u64) -> f32 {
     (hash2(seed as i32, (seed >> 32) as i32, 0x51AB) % 100_000) as f32 / 100_000.0
 }
@@ -208,6 +215,187 @@ const WELL: &[&str] = &[
     ".SSSSS.",
 ];
 
+
+/// House variant B: steep gable, chimney left, round window.
+const HOUSE_B: &[&str] = &[
+    "......OOO....",
+    ".CC..ORRRRO..",
+    ".CC.ORRRRRrO.",
+    "..ORRRRRRRrO.",
+    ".ORRRRRRRRRrO",
+    "ORRRRRRRRRRrO",
+    ".OWWWYYWWWWwO",
+    ".OWWWYYWWWTwO",
+    ".OTWWWWWWWTwO",
+    ".OWWDDDWWWWwO",
+    ".OWWDDDWwwwO.",
+];
+
+/// House variant C: tall narrow cottage, dormer.
+const HOUSE_C: &[&str] = &[
+    ".....OOO.....",
+    "....ORRR.....",
+    "...ORRYRrO...",
+    "..ORRRRRRrO..",
+    ".ORRRRRRRRrO.",
+    "ORRRRRRRRRRrO",
+    "..OWWWWWWwO..",
+    "..OWYWWWYwO..",
+    "..OWWWTWWwO..",
+    "..OWDDDWWwO..",
+    "..OWDDDwwO...",
+];
+
+/// House variant D: low wide cottage, thatch stripes (r = shade rows).
+const HOUSE_D: &[&str] = &[
+    ".............",
+    "...OOOOOOO...",
+    "..ORrRrRrRO..",
+    ".ORrRrRrRrRO.",
+    "ORrRrRrRrRrRO",
+    ".OWWWWWWWWWwO",
+    ".OWYWWTTWWYwO",
+    ".OWWWTTWWWWwO",
+    ".OTWWDDDWTwwO",
+    ".OWWWDDDWWwwO",
+    ".OWWWDDDWwwwO",
+];
+
+/// Barn: big doors with cross brace, hay loft window.
+const BARN: &[&str] = &[
+    "....OOOOO....",
+    "...ORRRRRrO..",
+    "..ORRRRRRRrO.",
+    ".ORRRRRRRRrO.",
+    "ORRRRRRRRRRrO",
+    ".OWWWYYWWWWwO",
+    ".OWWWWWWWWWwO",
+    ".OWDDDDDDDWwO",
+    ".OWDODDDODWwO",
+    ".OWDDDODDDWwO",
+    ".OWDDDDDDDwwO",
+];
+
+/// Granary: raised store on posts with a silo tube.
+const GRANARY: &[&str] = &[
+    "....OOOO.....",
+    "...ORRRRrO.SS",
+    "..ORRRRRRrOSs",
+    ".ORRRRRRRrOSs",
+    ".OWWWWWWWwOSs",
+    ".OWYWWWWYwOSs",
+    ".OWWWWWWWwOSs",
+    "..TWWDDWWT.Ss",
+    "..T..DD..T.Ss",
+    "..T......T.SS",
+    ".TTT....TTT..",
+];
+
+/// Workshop: wide roof, chimney with smoke notch, workbench + anvil block.
+const WORKSHOP: &[&str] = &[
+    "..........CC.",
+    ".OOOOOOOOOCC.",
+    "ORRRRRRRRRrO.",
+    "ORrRRrRRrRrRO",
+    ".OWWWWWWWWWwO",
+    ".OWYYYWWWWYwO",
+    ".OWWWWWWWWWwO",
+    ".OTWWDDDDWTwO",
+    ".OWWWDDDDWWwO",
+    ".OWWDDDDDDwwO",
+    ".OWWDDDDDDwwO",
+];
+
+/// Shrine / totem: carved pole with lineage-coloured bands and a small roof.
+const SHRINE: &[&str] = &[
+    "..RRRRR..",
+    ".RRRRRRR.",
+    "...TTT...",
+    "..TFFFT..",
+    "..TFTFT..",
+    "..TTTTT..",
+    "..TFFFT..",
+    "..TTTTT..",
+    ".TTTFTTT.",
+    ".SSSSSSS.",
+    "SSSSSSSSS",
+];
+
+/// Market stall: striped awning (R/W) over crates.
+const MARKET: &[&str] = &[
+    ".RWRWRWRWRW..",
+    "RWRWRWRWRWRW.",
+    ".T.........T.",
+    ".T.WWWWWWW.T.",
+    ".T.WYRYRYW.T.",
+    ".T.WWWWWWW.T.",
+    ".T.CCCCCCC.T.",
+    ".T.CCC.CCC.T.",
+    ".T.........T.",
+    "..TTTTTTTTT..",
+    ".............",
+];
+
+/// Gate: two posts, lintel, lineage banner in the middle.
+const GATE: &[&str] = &[
+    "TT....FF....TT",
+    "TT...FFFF...TT",
+    "TTTTTTTTTTTTTT",
+    "TT..........TT",
+    "TT..........TT",
+    "TT..........TT",
+    "TT..........TT",
+    "TT..........TT",
+    "TT..........TT",
+    "TT..........TT",
+    "TT..........TT",
+];
+
+/// Military camp tent with banner pole.
+const CAMP: &[&str] = &[
+    "......FFF....",
+    "......FF.....",
+    "......T......",
+    ".....ORO.....",
+    "....ORRRrO...",
+    "...ORRRRRrO..",
+    "..ORRRDDDRrO.",
+    ".ORRRRDDDRRrO",
+    "ORRRRRDDDRRRrO",
+    ".OWWWDDDWWWwO",
+    ".OWWWDDDWWwwO",
+];
+
+/// Banner pole (variant changes the pennant shape rows F).
+const BANNER: &[&str] = &[
+    "..FFFFFFF",
+    "..FFFFF..",
+    "..FFFFFF.",
+    "..FFF....",
+    "..T......",
+    "..T......",
+    "..T......",
+    "..T......",
+    "..T......",
+    ".TTT.....",
+    "TTTTT....",
+];
+
+/// Small scattered outbuilding (expansion): hut + crate.
+const OUTBUILDING: &[&str] = &[
+    "...OOOOO.....",
+    "..ORRRRRrO...",
+    ".ORRRRRRRrO..",
+    "ORRRRRRRRRRrO",
+    ".OWWWWWWWwO..",
+    ".OWYWWWWYwOCC",
+    ".OWWWDDWWwOCC",
+    ".OWWWDDWWwwO.",
+    ".OWWWDDWWwwO.",
+    ".OWWWDDDwwwO.",
+    ".............",
+];
+
 fn draw_figure(c: &mut Canvas, x: f32, y: f32, scale: f32, shirt: Rgb, pose_b: bool, sword: bool) {
     let pattern = if pose_b { FIGURE_B } else { FIGURE_A };
     c.sprite(
@@ -231,9 +419,86 @@ fn draw_figure(c: &mut Canvas, x: f32, y: f32, scale: f32, shirt: Rgb, pose_b: b
     }
 }
 
-fn draw_house(c: &mut Canvas, x: f32, y: f32, scale: f32, roof: Rgb, roof_shade: Rgb) {
+
+/// Role figure: base stick figure + job tool/gear so the role reads at a
+/// glance (farmer hoe mid-swing, soldier sword, migrant pack, builder
+/// hammer, woodcutter axe). `swing` alternates the tool arc.
+fn draw_role_figure(
+    c: &mut Canvas,
+    x: f32,
+    y: f32,
+    scale: f32,
+    shirt: Rgb,
+    pose_b: bool,
+    role: VillagerRole,
+    swing: bool,
+) {
+    // Migrant pack behind the body.
+    if role == VillagerRole::Migrant {
+        c.rect_f(x - 1.6 * scale, y + 2.0 * scale, 2.0 * scale, 3.4 * scale, [150, 105, 55]);
+        c.rect_f(x - 1.6 * scale, y + 2.0 * scale, 2.0 * scale, scale, [190, 140, 75]);
+    }
+    draw_figure(c, x, y, scale, shirt, pose_b, role == VillagerRole::Soldier);
+    let wood: Rgb = [120, 82, 42];
+    let steel: Rgb = [205, 212, 222];
+    match role {
+        VillagerRole::Farmer => {
+            // Hoe: handle angled down-forward, blade at the soil; the
+            // swing phase lifts it, so fields show working farmers.
+            let lift = if swing { 2.2 } else { 0.0 };
+            for i in 0..4 {
+                c.rect_f(
+                    x + (4.0 + i as f32 * 0.9) * scale,
+                    y + (3.0 + i as f32 * 0.9 - lift) * scale,
+                    scale,
+                    scale,
+                    wood,
+                );
+            }
+            c.rect_f(x + 7.2 * scale, y + (6.2 - lift) * scale, 2.2 * scale, scale, steel);
+        }
+        VillagerRole::Builder => {
+            let lift = if swing { 1.6 } else { 0.0 };
+            c.rect_f(x + 4.6 * scale, y + (1.4 - lift) * scale, scale, 3.0 * scale, wood);
+            c.rect_f(x + 3.8 * scale, y + (0.6 - lift) * scale, 2.6 * scale, 1.2 * scale, steel);
+        }
+        VillagerRole::Woodcutter => {
+            let lift = if swing { 1.8 } else { 0.0 };
+            for i in 0..3 {
+                c.rect_f(
+                    x + (4.2 + i as f32 * 0.8) * scale,
+                    y + (2.6 - i as f32 * 0.8 - lift * 0.4) * scale,
+                    scale,
+                    scale,
+                    wood,
+                );
+            }
+            c.rect_f(x + 6.4 * scale, y + (0.4 - lift * 0.4) * scale, 1.8 * scale, 2.0 * scale, steel);
+        }
+        _ => {}
+    }
+}
+
+/// Small hand-cart trailing a migrant (crate + two wheels).
+fn draw_cart(c: &mut Canvas, x: f32, y: f32, scale: f32) {
+    c.rect_f(x, y, 5.0 * scale, 2.6 * scale, [140, 98, 56]);
+    c.rect_f(x, y, 5.0 * scale, scale, [170, 124, 72]);
+    c.rect_f(x + 0.6 * scale, y - 1.2 * scale, 3.6 * scale, 1.2 * scale, [196, 160, 96]);
+    for wx in [0.6, 3.8] {
+        c.rect_f(x + wx * scale, y + 2.6 * scale, 1.4 * scale, 1.4 * scale, [52, 40, 28]);
+    }
+    c.rect_f(x + 5.0 * scale, y + 1.4 * scale, 2.4 * scale, 0.7 * scale, [110, 78, 44]);
+}
+
+fn draw_house(c: &mut Canvas, x: f32, y: f32, scale: f32, roof: Rgb, roof_shade: Rgb, variant: u8) {
+    let pattern = match variant % 4 {
+        1 => HOUSE_B,
+        2 => HOUSE_C,
+        3 => HOUSE_D,
+        _ => HOUSE,
+    };
     c.sprite(
-        HOUSE,
+        pattern,
         &[
             ('R', roof),
             ('r', roof_shade),
@@ -250,6 +515,192 @@ fn draw_house(c: &mut Canvas, x: f32, y: f32, scale: f32, roof: Rgb, roof_shade:
         scale,
     );
 }
+
+/// Draw any placed building at cell-offset centre (bx, by) in screen px,
+/// base at by. `px` = sprite pixel size. Farm/garden/training plots are
+/// ground plots, not sprites, so they never hide figures behind them.
+fn draw_building(
+    c: &mut Canvas,
+    b: &PlacedBuilding,
+    bx: f32,
+    by: f32,
+    tile_f: f32,
+    roof: Rgb,
+    roof_shade: Rgb,
+    lod: Lod,
+) {
+    let (fw, _fh) = b.kind.footprint();
+    let w_px = fw * tile_f;
+    if lod == Lod::Medium {
+        // Simplified silhouette: roof cap + wall block (+ plot rows).
+        match b.kind {
+            BuildingKind::Farm | BuildingKind::Garden | BuildingKind::TrainingYard => {
+                draw_plot(c, b, bx, by, tile_f, roof);
+            }
+            BuildingKind::Tower | BuildingKind::Shrine | BuildingKind::Banner => {
+                c.rect_f(bx - tile_f * 0.35, by - tile_f * 1.7, tile_f * 0.7, tile_f * 1.7, [168, 166, 174]);
+                c.rect_f(bx - tile_f * 0.5, by - tile_f * 2.0, tile_f, tile_f * 0.35, roof);
+            }
+            BuildingKind::Gate => {
+                c.rect_f(bx - w_px / 2.0, by - tile_f * 1.5, tile_f * 0.3, tile_f * 1.5, [122, 88, 52]);
+                c.rect_f(bx + w_px / 2.0 - tile_f * 0.3, by - tile_f * 1.5, tile_f * 0.3, tile_f * 1.5, [122, 88, 52]);
+                c.rect_f(bx - w_px / 2.0, by - tile_f * 1.7, w_px, tile_f * 0.3, roof);
+            }
+            _ => {
+                let bw = w_px * 0.78;
+                c.rect_f(bx - bw / 2.0, by - tile_f * 1.05, bw, tile_f * 1.05, [242, 230, 204]);
+                c.rect_f(bx - bw / 2.0 - 1.5, by - tile_f * 1.6, bw + 3.0, tile_f * 0.6, roof);
+                c.rect_f(bx - tile_f * 0.18, by - tile_f * 0.75, tile_f * 0.36, tile_f * 0.75, [110, 72, 40]);
+            }
+        }
+        return;
+    }
+    let px = (tile_f * 0.20).max(1.0);
+    let palette: &[(char, Rgb)] = &[
+        ('R', roof),
+        ('r', roof_shade),
+        ('F', roof),
+        ('C', [154, 143, 134]),
+        ('O', [58, 46, 34]),
+        ('W', [242, 230, 204]),
+        ('w', [220, 201, 164]),
+        ('T', [138, 98, 56]),
+        ('D', [110, 72, 40]),
+        ('Y', [255, 214, 90]),
+        ('S', [168, 166, 174]),
+        ('s', [126, 124, 134]),
+    ];
+    match b.kind {
+        BuildingKind::House => {
+            c.shadow(bx - 6.0 * px, by + 0.4 * px, 13.0 * px, 1.6 * px);
+            draw_house(c, bx - 6.5 * px, by - 10.0 * px, px, roof, roof_shade, b.variant);
+        }
+        BuildingKind::Farm | BuildingKind::Garden | BuildingKind::TrainingYard => {
+            draw_plot(c, b, bx, by, tile_f, roof);
+        }
+        BuildingKind::Tower => {
+            let tp = (tile_f * 0.19).max(1.0);
+            c.shadow(bx - 5.0 * tp, by + 0.4 * tp, 10.0 * tp, 1.6 * tp);
+            c.sprite(TOWER, palette, bx - 5.0 * tp, by - 11.0 * tp, tp);
+        }
+        BuildingKind::Shrine => {
+            c.shadow(bx - 4.5 * px, by + 0.4 * px, 9.0 * px, 1.4 * px);
+            c.sprite(SHRINE, palette, bx - 4.5 * px, by - 10.0 * px, px);
+        }
+        BuildingKind::Banner => {
+            c.sprite(BANNER, palette, bx - 2.0 * px, by - 10.0 * px, px);
+        }
+        BuildingKind::Gate => {
+            c.shadow(bx - 7.0 * px, by + 0.4 * px, 14.0 * px, 1.4 * px);
+            c.sprite(GATE, palette, bx - 7.0 * px, by - 10.0 * px, px);
+        }
+        BuildingKind::MarketStall => {
+            c.shadow(bx - 6.5 * px, by + 0.4 * px, 13.0 * px, 1.4 * px);
+            c.sprite(MARKET, palette, bx - 6.5 * px, by - 9.0 * px, px);
+        }
+        BuildingKind::Barn => {
+            c.shadow(bx - 6.5 * px, by + 0.4 * px, 13.0 * px, 1.6 * px);
+            c.sprite(BARN, palette, bx - 6.5 * px, by - 10.0 * px, px);
+        }
+        BuildingKind::Granary => {
+            c.shadow(bx - 6.5 * px, by + 0.4 * px, 13.0 * px, 1.6 * px);
+            c.sprite(GRANARY, palette, bx - 6.5 * px, by - 10.0 * px, px);
+        }
+        BuildingKind::Workshop => {
+            c.shadow(bx - 6.5 * px, by + 0.4 * px, 13.0 * px, 1.6 * px);
+            c.sprite(WORKSHOP, palette, bx - 6.5 * px, by - 10.0 * px, px);
+        }
+        BuildingKind::MilitaryCamp => {
+            c.shadow(bx - 6.5 * px, by + 0.4 * px, 13.0 * px, 1.6 * px);
+            c.sprite(CAMP, palette, bx - 6.5 * px, by - 10.0 * px, px);
+        }
+        BuildingKind::Outbuilding => {
+            c.shadow(bx - 6.5 * px, by + 0.4 * px, 13.0 * px, 1.4 * px);
+            c.sprite(OUTBUILDING, palette, bx - 6.5 * px, by - 9.0 * px, px);
+        }
+        BuildingKind::Wall => {}
+    }
+}
+
+/// Ground plot for farm (crop rows), garden (flower beds) and training
+/// yard (packed dirt + target dummy). Bordered so plots read as tended
+/// land, with deterministic texture speckle.
+fn draw_plot(c: &mut Canvas, b: &PlacedBuilding, bx: f32, by: f32, tile_f: f32, roof: Rgb) {
+    let (fw, fh) = b.kind.footprint();
+    let (w_px, h_px) = (fw * tile_f, fh * tile_f);
+    let (x0, y0) = (bx - w_px / 2.0, by - h_px);
+    let soil = match b.kind {
+        BuildingKind::Garden => [96, 74, 44],
+        BuildingKind::TrainingYard => [176, 150, 104],
+        _ => [138, 106, 60],
+    };
+    c.rect_f(x0, y0, w_px, h_px, soil);
+    // Border fence posts.
+    let post = [122, 88, 52];
+    let pw = (tile_f * 0.10).max(1.5);
+    let mut fx = x0;
+    while fx < x0 + w_px {
+        c.rect_f(fx, y0 - pw, pw, pw * 1.6, post);
+        c.rect_f(fx, by - pw * 0.6, pw, pw * 1.6, post);
+        fx += tile_f * 0.55;
+    }
+    match b.kind {
+        BuildingKind::Farm => {
+            for row in 0..4 {
+                let ry = y0 + (row as f32 + 0.5) * h_px / 4.0;
+                c.rect_f(x0 + 3.0, ry, w_px - 6.0, (tile_f * 0.13).max(1.5), [214, 186, 74]);
+                // Crop tufts along the row.
+                let mut tx = x0 + tile_f * 0.3;
+                while tx < x0 + w_px - 4.0 {
+                    c.rect_f(tx, ry - tile_f * 0.16, (tile_f * 0.09).max(1.5), tile_f * 0.2, [120, 170, 60]);
+                    tx += tile_f * 0.45;
+                }
+            }
+        }
+        BuildingKind::Garden => {
+            for row in 0..3 {
+                let ry = y0 + (row as f32 + 0.5) * h_px / 3.0;
+                c.rect_f(x0 + 3.0, ry, w_px - 6.0, (tile_f * 0.16).max(2.0), [74, 150, 64]);
+                let mut tx = x0 + tile_f * 0.35;
+                let mut k = 0;
+                while tx < x0 + w_px - 4.0 {
+                    let col = [ [240, 110, 140], [255, 220, 90], [250, 250, 245], roof ][k % 4];
+                    c.rect_f(tx, ry - tile_f * 0.12, (tile_f * 0.12).max(2.0), (tile_f * 0.12).max(2.0), col);
+                    tx += tile_f * 0.5;
+                    k += 1;
+                }
+            }
+        }
+        _ => {
+            // Training yard: target dummy + banner-coloured ring.
+            let px = (tile_f * 0.14).max(1.0);
+            c.rect_f(bx - px * 0.5, by - h_px * 0.85, px, h_px * 0.7, [110, 78, 44]);
+            c.rect_f(bx - px * 2.2, by - h_px * 0.78, px * 4.4, px * 1.1, [150, 110, 64]);
+            c.rect_f(bx - px * 1.1, by - h_px * 0.62, px * 2.2, px * 2.2, [214, 186, 120]);
+            c.rect_f(bx - px * 0.55, by - h_px * 0.55, px * 1.1, px * 1.1, roof);
+            for i in 0..14 {
+                let a = i as f32 / 14.0 * std::f32::consts::TAU;
+                c.rect_f(bx + a.cos() * w_px * 0.42, y0 + h_px / 2.0 + a.sin() * h_px * 0.42,
+                         (tile_f * 0.08).max(1.5), (tile_f * 0.08).max(1.5), [150, 124, 84]);
+            }
+        }
+    }
+}
+
+/// Dirt path segment with stone/dirt texture speckle (deterministic).
+fn draw_path(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, seed: u64) {
+    c.rect_f(x, y, w, h, [201, 168, 106]);
+    let steps = ((w.max(h)) / 5.0) as i32;
+    for i in 0..steps.max(1) {
+        let t = prand(seed.wrapping_add(i as u64 * 31));
+        let u = prand(seed.wrapping_add(i as u64 * 57 + 7));
+        let sx = x + t * (w - 3.0).max(1.0);
+        let sy = y + u * (h - 3.0).max(1.0);
+        let col = if i % 3 == 0 { [176, 142, 84] } else { [216, 188, 128] };
+        c.rect_f(sx, sy, 2.5, 2.0, col);
+    }
+}
+
 
 fn terrain_color(kind: u8, fertility: f32, x: usize, y: usize) -> Rgb {
     let n = (hash2((x / 3) as i32, (y / 3) as i32, 7) % 14) as i32 - 7; // patchy, not noisy
@@ -278,6 +729,7 @@ fn terrain_color(kind: u8, fertility: f32, x: usize, y: usize) -> Rgb {
 pub fn render(world: &World, tile: usize) -> Canvas {
     let (w, h) = (world.config().width, world.config().height);
     let tile = tile.max(2);
+    let lod = Lod::from_tile(tile);
     let mut c = Canvas::new(w * tile, h * tile, [52, 110, 190]);
     let owner = world.owner_grid();
     let terrain_grid = world.terrain_grid();
@@ -290,7 +742,7 @@ pub fn render(world: &World, tile: usize) -> Canvas {
     let mut near_village = vec![false; w * h];
     for v in world.alive_villages() {
         let (cx, cy) = v.centroid(w, h);
-        let r = (((v.territory() as f32 / std::f32::consts::PI).sqrt() * 0.62).max(2.6) + 1.6) as i32;
+        let r = (v.cluster_radius() + 2.2) as i32;
         for dy in -r..=r {
             for dx in -r..=r {
                 if dx * dx + dy * dy <= r * r {
@@ -317,6 +769,67 @@ pub fn render(world: &World, tile: usize) -> Canvas {
             }
             c.rect((x * tile) as i32, (y * tile) as i32, tile as i32, tile as i32, color);
             let px = (x * tile) as i32;
+            // Texture variation + biome edge blending (Stardew principle:
+            // soft transitions, never a hard flat colour step). Skipped at
+            // whole-map LOD where it would only be noise.
+            if lod != Lod::WholeMap {
+                let th = hash2(x as i32, y as i32, 4242);
+                let speck = |c: &mut Canvas, dx: i32, dy: i32, col: Rgb| {
+                    if dx >= 0 && dy >= 0 && dx < tile as i32 && dy < tile as i32 {
+                        c.px(px + dx, (y * tile) as i32 + dy, col);
+                    }
+                };
+                let (sx, sy) = ((th % tile as u64) as i32, ((th >> 9) % tile as u64) as i32);
+                match kind {
+                    terrain::GRASS => {
+                        speck(&mut c, sx, sy, blend(color, [52, 130, 48], 0.45));
+                        speck(&mut c, (sx + 3) % tile as i32, (sy + 2) % tile as i32,
+                              blend(color, [190, 220, 120], 0.4));
+                    }
+                    terrain::SAND => speck(&mut c, sx, sy, blend(color, [196, 170, 110], 0.5)),
+                    terrain::WATER => {
+                        if th % 3 == 0 {
+                            speck(&mut c, sx, sy, blend(color, [150, 205, 245], 0.55));
+                        }
+                    }
+                    terrain::FOREST => speck(&mut c, sx, sy, blend(color, [34, 84, 36], 0.5)),
+                    terrain::MOUNTAIN => speck(&mut c, sx, sy, blend(color, [96, 94, 104], 0.5)),
+                    _ => {}
+                }
+                // Edge blend: where a neighbour biome differs, wash the
+                // shared edge with a mix of both colours (2px at close,
+                // 1px at medium), plus a dotted transition speckle.
+                let ew = if lod == Lod::Close { 2 } else { 1 };
+                let py0 = (y * tile) as i32;
+                let neighbours = [
+                    (terrain_grid[y * w + (x + 1) % w], fertility[y * w + (x + 1) % w], 0),
+                    (terrain_grid[((y + 1) % h) * w + x], fertility[((y + 1) % h) * w + x], 1),
+                    (terrain_grid[y * w + (x + w - 1) % w], fertility[y * w + (x + w - 1) % w], 2),
+                    (terrain_grid[((y + h - 1) % h) * w + x], fertility[((y + h - 1) % h) * w + x], 3),
+                ];
+                for (nk, nf, side) in neighbours {
+                    if nk == kind {
+                        continue;
+                    }
+                    let mix = blend(color, terrain_color(nk, nf, x, y), 0.45);
+                    match side {
+                        0 => c.rect(px + tile as i32 - ew, py0, ew, tile as i32, mix),
+                        1 => c.rect(px, py0 + tile as i32 - ew, tile as i32, ew, mix),
+                        2 => c.rect(px, py0, ew, tile as i32, mix),
+                        _ => c.rect(px, py0, tile as i32, ew, mix),
+                    }
+                    // Transition speckle just inside the edge.
+                    if th % 2 == 0 {
+                        let (dx, dy) = match side {
+                            0 => (tile as i32 - ew - 1, sy),
+                            1 => (sx, tile as i32 - ew - 1),
+                            2 => (ew, sy),
+                            _ => (sx, ew),
+                        };
+                        speck(&mut c, dx, dy, mix);
+                    }
+                }
+            }
             let py = (y * tile) as i32;
             let hash = hash2(x as i32, y as i32, 99);
             match kind {
@@ -326,7 +839,7 @@ pub fn render(world: &World, tile: usize) -> Canvas {
                     }
                 }
                 terrain::FOREST => {
-                    if hash % 3 != 0 && !near_village[i] {
+                    if lod != Lod::WholeMap && hash % 3 != 0 && !near_village[i] {
                         let tp = (tile as f32 * 0.17).max(1.0);
                         c.sprite(TREE, &[('G', [46, 125, 58]), ('g', [31, 92, 42]), ('T', [96, 64, 36])],
                                  px as f32 + tile as f32 / 2.0 - 3.0 * tp,
@@ -334,7 +847,7 @@ pub fn render(world: &World, tile: usize) -> Canvas {
                     }
                 }
                 terrain::MOUNTAIN => {
-                    if !near_village[i] {
+                    if lod != Lod::WholeMap && !near_village[i] {
                         let pp = (tile as f32 * 0.11).max(1.0);
                         c.sprite(PEAK, &[('W', [245, 248, 252]), ('M', [122, 120, 130]), ('m', [92, 90, 100])],
                                  px as f32 + tile as f32 / 2.0 - 6.0 * pp,
@@ -367,12 +880,11 @@ pub fn render(world: &World, tile: usize) -> Canvas {
         }
     }
 
-    // --- villages: organized pixel-village layout ---------------------------
-    // Design rules from pixel village / city-builder games (Stardew Valley,
-    // Townscaper, Age of Empires, RimWorld): houses on a spaced grid around
-    // a central plaza with a well, dirt paths plaza→doors, fields outside,
-    // walls on the perimeter, door-height villagers on plaza/paths, clear
-    // silhouettes, nothing overlapping.
+    // --- villages: genome-evolved pixel-village layout ---------------------
+    // Layout/composition come from the shared spec in lib.rs
+    // (village_layout / village_buildings): spaced grid around a plaza,
+    // civic core inside, farms/towers/camp on the outer ring, outbuildings
+    // scattered beyond it. Nothing overlaps; figures walk role routes.
     let tick = world.stats().tick;
     let tile_f = tile as f32;
     let mut villages: Vec<&Village> = world.alive_villages().collect();
@@ -383,79 +895,111 @@ pub fn render(world: &World, tile: usize) -> Canvas {
         let roof = hsl(v.hue(), 0.72, 0.45);
         let roof_shade = hsl(v.hue(), 0.72, 0.33);
         let shirt = hsl(v.hue(), 0.75, 0.38);
-        let radius = ((v.territory() as f32 / std::f32::consts::PI).sqrt() * 0.62).max(2.6);
+        let radius = v.cluster_radius();
 
-        // House slots on a spaced grid around the plaza (3.0×2.7 cells;
-        // a house is 2.6×2.2 cells, so houses can never overlap).
-        let mut slots: Vec<(f32, f32)> = Vec::new();
-        let grid_r = (radius / 2.7) as i32 + 1;
-        for gy in -grid_r..=grid_r {
-            for gx in -grid_r..=grid_r {
-                if gx == 0 && gy == 0 {
-                    continue; // plaza
-                }
-                let dx = gx as f32 * 3.0
-                    + (prand((v.id as u64).wrapping_mul(131).wrapping_add((gx * 17 + gy * 41) as i64 as u64)) - 0.5) * 0.5;
-                let dy = gy as f32 * 2.7
-                    + (prand((v.id as u64).wrapping_mul(197).wrapping_add((gx * 29 + gy * 13) as i64 as u64)) - 0.5) * 0.4;
-                if (dx * dx + dy * dy).sqrt() <= radius + 1.2 {
-                    slots.push((dx, dy));
+        if lod == Lod::WholeMap {
+            // Identity marker only: colour blob sized by territory, white
+            // ring, lineage flag. Villages stay distinguishable zoomed out.
+            let r_px = (radius * tile_f * 0.55).clamp(3.0, 7.0);
+            for dy in -(r_px as i32)..=(r_px as i32) {
+                for dx in -(r_px as i32)..=(r_px as i32) {
+                    let d = ((dx * dx + dy * dy) as f32).sqrt();
+                    if d <= r_px {
+                        let col = if d > r_px - 1.6 {
+                            [245, 245, 240]
+                        } else {
+                            blend(roof, [255, 255, 255], 0.12)
+                        };
+                        c.px(scx as i32 + dx, scy as i32 + dy, col);
+                    }
                 }
             }
+            // Flag pole + pennant (variant = pennant length).
+            let fv = crate::flag_variant(v) as i32;
+            c.rect_f(scx, scy - r_px - 5.0, 1.4, r_px + 5.0, [70, 54, 36]);
+            c.rect_f(scx + 1.4, scy - r_px - 5.0, 4.0 + fv as f32 * 1.3, 3.0, roof);
+            continue;
         }
-        slots.sort_by(|a, b| {
-            (a.0 * a.0 + a.1 * a.1)
-                .partial_cmp(&(b.0 * b.0 + b.1 * b.1))
-                .unwrap()
-        });
-        let houses = v.houses().min(slots.len());
-        let mut placed: Vec<(f32, f32)> = slots.into_iter().take(houses).collect();
-        placed.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
 
-        // Dirt plaza + L-shaped paths to each door (under everything).
+        let layout = village_layout(v);
+        let specs = village_buildings(v);
+        let has_wall = specs.iter().any(|b| b.kind == BuildingKind::Wall);
+        let has_gate = specs.iter().any(|b| b.kind == BuildingKind::Gate);
+
+        // Dirt plaza (textured) + L-shaped paths plaza->doors, under all.
         let plaza_r = 1.35 * tile_f;
         for dy in -(plaza_r as i32)..=(plaza_r as i32) {
             for dx in -(plaza_r as i32)..=(plaza_r as i32) {
                 let d = ((dx * dx + dy * dy) as f32).sqrt();
                 if d <= plaza_r {
-                    let col = if d <= plaza_r * 0.72 { [184, 148, 90] } else { [201, 168, 106] };
+                    let mut col = if d <= plaza_r * 0.72 { [184, 148, 90] } else { [201, 168, 106] };
+                    if hash2(scx as i32 + dx, scy as i32 + dy, 777) % 11 == 0 {
+                        col = [168, 132, 78]; // plaza stone speckle
+                    }
                     c.px(scx as i32 + dx, scy as i32 + dy, col);
                 }
             }
         }
-        let pw = (tile_f * 0.42).max(2.0);
-        for &(dx, dy) in &placed {
-            let (hx, hy) = (scx + dx * tile_f, scy + dy * tile_f);
-            c.rect_f(scx.min(hx) - pw / 2.0, scy - pw / 2.0, (hx - scx).abs() + pw, pw, [201, 168, 106]);
-            c.rect_f(hx - pw / 2.0, scy.min(hy) - pw / 2.0, pw, (hy - scy).abs() + pw, [201, 168, 106]);
+        let pw = (tile_f * 0.32).max(2.0);
+        for (bi, b) in layout.iter().enumerate() {
+            // Paths only to roofed inner buildings; plots, banners and
+            // scattered outbuildings would turn the scene into a grid of
+            // crossing dirt lines (outbuildings get the development road).
+            if matches!(
+                b.kind,
+                BuildingKind::Banner
+                    | BuildingKind::Farm
+                    | BuildingKind::Garden
+                    | BuildingKind::TrainingYard
+                    | BuildingKind::Outbuilding
+            ) || (b.dx * b.dx + b.dy * b.dy).sqrt() > radius + 0.5
+            {
+                continue;
+            }
+            let (hx, hy) = (scx + b.dx * tile_f, scy + b.dy * tile_f);
+            let seed = (v.id as u64) << 20 | bi as u64;
+            draw_path(&mut c, scx.min(hx) - pw / 2.0, scy - pw / 2.0, (hx - scx).abs() + pw, pw, seed);
+            draw_path(&mut c, hx - pw / 2.0, scy.min(hy) - pw / 2.0, pw, (hy - scy).abs() + pw, seed ^ 0xABC);
         }
-
-        // Fields outside the house ring.
-        let field_count = (v.territory() / 70).min(6);
-        for fi in 0..field_count {
-            let a = prand(v.id as u64 * 733 + fi as u64 * 37) * std::f32::consts::TAU;
-            let fr = radius + 1.8;
-            let fx = scx + a.cos() * fr * tile_f;
-            let fy = scy + a.sin() * fr * 0.85 * tile_f;
-            let (fw, fh) = (2.0 * tile_f, 1.3 * tile_f);
-            c.rect_f(fx - fw / 2.0, fy - fh / 2.0, fw, fh, [138, 106, 60]);
-            for row in 0..4 {
-                c.rect_f(
-                    fx - fw / 2.0 + 2.0,
-                    fy - fh / 2.0 + (row as f32 + 0.5) * fh / 4.0,
-                    fw - 4.0,
-                    (tile_f * 0.12).max(1.5),
-                    [214, 186, 74],
-                );
+        // Expansion development path: a road running out of the village
+        // toward its outbuildings / migration direction.
+        let road_a = prand((v.lineage as u64) * 977 + 13) * std::f32::consts::TAU;
+        if v.traits.expansion >= 0.60 {
+            let steps = 26;
+            for s_i in 0..steps {
+                let t = s_i as f32 / steps as f32;
+                let rx = scx + road_a.cos() * (radius + 0.6 + t * 3.4) * tile_f;
+                let ry = scy + road_a.sin() * (radius + 0.6 + t * 3.4) * 0.88 * tile_f;
+                draw_path(&mut c, rx - pw / 2.0, ry - pw / 2.0, pw, pw,
+                          (v.id as u64) << 24 | s_i as u64);
             }
         }
 
-        // Houses with contact shadow, painter-sorted by row.
-        let house_px = (tile_f * 0.20).max(1.0);
-        for &(dx, dy) in &placed {
-            let (hx, hy) = (scx + dx * tile_f, scy + dy * tile_f);
-            c.shadow(hx - 6.0 * house_px, hy + 0.4 * house_px, 13.0 * house_px, 1.6 * house_px);
-            draw_house(&mut c, hx - 6.5 * house_px, hy - 10.0 * house_px, house_px, roof, roof_shade);
+        // Palisade perimeter (defense genome) with a south gate gap; the
+        // gate building itself is placed on the layout grid.
+        if has_wall {
+            let steps = 56;
+            for s_i in 0..steps {
+                let a = s_i as f32 / steps as f32 * std::f32::consts::TAU;
+                // Gap at the south (a = PI/2) when there is a gate.
+                let south = (a - std::f32::consts::FRAC_PI_2).abs();
+                if has_gate && south < 0.16 {
+                    continue;
+                }
+                let wx = scx + a.cos() * (radius + 1.35) * tile_f;
+                let wy = scy + a.sin() * (radius + 1.35) * 0.88 * tile_f;
+                c.rect_f(wx, wy - tile_f * 0.42, (tile_f * 0.16).max(2.0), tile_f * 0.6, [122, 88, 52]);
+                c.rect_f(wx, wy - tile_f * 0.42, (tile_f * 0.16).max(2.0), (tile_f * 0.1).max(1.5), [94, 66, 38]);
+            }
+        }
+
+        // Buildings, painter-sorted by base row so southern ones overlap
+        // correctly (they are grid-spaced, so this is only for roofs).
+        let mut sorted = layout.clone();
+        sorted.sort_by(|a, b| a.dy.partial_cmp(&b.dy).unwrap());
+        for b in &sorted {
+            draw_building(&mut c, b, scx + b.dx * tile_f, scy + b.dy * tile_f,
+                          tile_f, roof, roof_shade, lod);
         }
 
         // Well at the plaza centre.
@@ -468,73 +1012,111 @@ pub fn render(world: &World, tile: usize) -> Canvas {
             well_px,
         );
 
-        // Watchtower offset from the plaza + palisade perimeter.
-        if v.traits.defense > 0.62 && v.population > 500.0 {
-            let tp = (tile_f * 0.19).max(1.0);
-            let tx = scx + radius * 0.55 * tile_f;
-            let ty = scy - radius * 0.55 * tile_f;
-            c.shadow(tx - 5.0 * tp, ty + 0.4 * tp, 10.0 * tp, 1.6 * tp);
-            c.sprite(
-                TOWER,
-                &[
-                    ('F', roof),
-                    ('S', [168, 166, 174]),
-                    ('s', [126, 124, 134]),
-                    ('W', [60, 60, 80]),
-                    ('D', [90, 60, 35]),
-                    ('O', [58, 58, 68]),
-                ],
-                tx - 5.0 * tp,
-                ty - 11.0 * tp,
-                tp,
-            );
-        }
-        if v.traits.defense > 0.78 && v.territory() > 60 {
-            let steps = 48;
-            for s in 0..steps {
-                let a = s as f32 / steps as f32 * std::f32::consts::TAU;
-                let wx = scx + a.cos() * (radius + 1.1) * tile_f;
-                let wy = scy + a.sin() * (radius + 1.1) * 0.88 * tile_f;
-                c.rect_f(wx, wy - tile_f * 0.42, (tile_f * 0.16).max(2.0), tile_f * 0.6, [122, 88, 52]);
-                c.rect_f(wx, wy - tile_f * 0.42, (tile_f * 0.16).max(2.0), (tile_f * 0.1).max(1.5), [94, 66, 38]);
-            }
+        if lod == Lod::Medium {
+            continue; // simplified buildings only; figures return at Close
         }
 
-        // Villagers (آدمک‌ها): door-height, walking plaza and paths.
-        let agents = ((v.population / 420.0) as usize).clamp(2, 8);
+        // --- Villagers with roles walking job routes (not circles) --------
+        // Anchor points: a home, a field, the workshop/plaza, treeline.
+        let home = sorted.iter().find(|b| b.kind == BuildingKind::House)
+            .map(|b| (b.dx, b.dy)).unwrap_or((2.0, 0.0));
+        let field = sorted.iter()
+            .find(|b| matches!(b.kind, BuildingKind::Farm | BuildingKind::Garden))
+            .map(|b| (b.dx, b.dy - 0.6))
+            .unwrap_or((radius + 1.6, radius * 0.5));
+        let work = sorted.iter()
+            .find(|b| matches!(b.kind, BuildingKind::Workshop | BuildingKind::MarketStall))
+            .map(|b| (b.dx, b.dy)).unwrap_or((0.9, 0.9));
+        let agents = ((v.population / 380.0) as usize).clamp(5, 10);
         let fig_px = (tile_f * 0.14).max(1.0);
+        // Ping-pong route helper: position along A->B->A, plus "at B" flag.
+        let route = |a: (f32, f32), b: (f32, f32), phase: f32, speed: f32| -> ((f32, f32), bool) {
+            let t = (phase + tick as f32 * speed).rem_euclid(2.0);
+            let (u, at_b) = if t < 1.0 { (t, t > 0.86) } else { (2.0 - t, t < 1.14) };
+            // Ease near the ends so figures dwell at their workplace.
+            let u = u * u * (3.0 - 2.0 * u);
+            ((a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u), at_b)
+        };
         for ai in 0..agents {
+            let role = villager_role(v, ai);
             let seed = (v.id as u64) << 16 | ai as u64;
-            let phase = prand(seed) * std::f32::consts::TAU;
-            let speed = 0.03 + prand(seed ^ 0xBEEF) * 0.05;
-            let orbit = 1.0 + prand(seed ^ 0xF00D) * (radius - 0.8).max(0.6);
-            let a = phase + tick as f32 * speed;
-            let ax = scx + a.cos() * orbit * tile_f;
-            let ay = scy + a.sin() * orbit * 0.82 * tile_f;
-            let soldier = ai == 0 && v.traits.aggression > 0.55;
-            let farmer = ai % 3 == 1;
-            let col = if soldier {
-                [190, 50, 45]
-            } else if farmer {
-                [96, 140, 60]
-            } else {
-                shirt
+            let phase = prand(seed) * 2.0;
+            let speed = 0.006 + prand(seed ^ 0xBEEF) * 0.006;
+            let (pos, at_work) = match role {
+                VillagerRole::Farmer => route(home, field, phase, speed),
+                VillagerRole::Builder => route((0.8, 0.8), work, phase, speed),
+                VillagerRole::Woodcutter => {
+                    let ta = prand(seed ^ 0x7EEE) * std::f32::consts::TAU;
+                    let tree = (ta.cos() * (radius + 2.0), ta.sin() * (radius + 2.0) * 0.88);
+                    route(home, tree, phase, speed)
+                }
+                VillagerRole::Migrant => {
+                    // Out the development road and back, cart in tow.
+                    let out = (
+                        road_a.cos() * (radius + 3.6),
+                        road_a.sin() * (radius + 3.6) * 0.88,
+                    );
+                    route((0.0, 0.9), out, phase, speed * 0.8)
+                }
+                VillagerRole::Soldier => {
+                    // Wall patrol: march the perimeter just inside the
+                    // palisade (or the ring where it would stand).
+                    let a = phase * std::f32::consts::PI
+                        + tick as f32 * (0.010 + prand(seed) * 0.006);
+                    let pr = radius + 0.85;
+                    ((a.cos() * pr, a.sin() * pr * 0.88), false)
+                }
+                VillagerRole::Villager => route((0.0, 0.9), home, phase, speed),
             };
+            let ax = scx + pos.0 * tile_f;
+            let ay = scy + pos.1 * tile_f;
+            let col = match role {
+                VillagerRole::Soldier => [190, 50, 45],
+                VillagerRole::Farmer => [96, 140, 60],
+                VillagerRole::Migrant => [230, 140, 40],
+                VillagerRole::Builder => [70, 110, 190],
+                VillagerRole::Woodcutter => [130, 90, 50],
+                VillagerRole::Villager => shirt,
+            };
+            let working = at_work && matches!(
+                role,
+                VillagerRole::Farmer | VillagerRole::Builder | VillagerRole::Woodcutter
+            );
+            let swing = working && (tick / 3 + ai as u64) % 2 == 0;
+            let pose_b = !working && (tick / 2 + ai as u64) % 2 == 0;
             c.shadow(ax - 2.0 * fig_px, ay + 0.3 * fig_px, 5.0 * fig_px, 1.2 * fig_px);
-            draw_figure(
+            if role == VillagerRole::Migrant {
+                draw_cart(&mut c, ax - 9.5 * fig_px, ay - 3.4 * fig_px, fig_px);
+            }
+            draw_role_figure(
                 &mut c,
                 ax - 2.0 * fig_px,
                 ay - 7.0 * fig_px,
                 fig_px,
                 col,
-                (tick / 2 + ai as u64) % 2 == 0,
-                soldier,
+                pose_b,
+                role,
+                swing,
             );
         }
     }
 
     // --- recent events: battles, settlers, smoke ----------------------------
     for e in world.recent_events(24) {
+        if lod == Lod::WholeMap {
+            // Event marker only: readable flash, no figures.
+            let (ex, ey) = ((e.x * tile) as i32, (e.y * tile) as i32);
+            let col = match e.kind {
+                EventKind::Battle | EventKind::Capture => [255, 90, 50],
+                EventKind::Colonize => [255, 200, 80],
+                EventKind::Extinction => [120, 120, 128],
+            };
+            for d in -3..=3 {
+                c.px(ex + d, ey, col);
+                c.px(ex, ey + d, col);
+            }
+            continue;
+        }
         let age = tick.saturating_sub(e.tick) as f32;
         let fade = (1.0 - age / 24.0).clamp(0.0, 1.0);
         let (ex, ey) = ((e.x * tile) as i32, (e.y * tile) as i32);
@@ -570,9 +1152,13 @@ pub fn render(world: &World, tile: usize) -> Canvas {
                 let t = (age / 24.0).clamp(0.15, 0.95);
                 let x = fx as f32 + (ex - fx) as f32 * t;
                 let y = fy as f32 + (ey - fy) as f32 * t;
+                // Migrant caravan: cart + pack-carrying settlers.
+                let fp = (tile_f * 0.14).max(1.0);
+                draw_cart(&mut c, x - 16.0 * fp, y - 3.4 * fp, fp);
                 for k in 0..3 {
-                    draw_figure(&mut c, x - k as f32 * 7.0 * tile_f / 6.0, y - 7.0 * tile_f / 6.0,
-                                (tile_f * 0.14).max(1.0), [230, 140, 40], k % 2 == 0, false);
+                    draw_role_figure(&mut c, x - k as f32 * 7.0 * fp, y - 7.0 * fp,
+                                     fp, [230, 140, 40], k % 2 == 0,
+                                     VillagerRole::Migrant, false);
                 }
             }
             EventKind::Extinction => {
@@ -656,15 +1242,34 @@ pub fn render_png(world: &World, tile: usize) -> Vec<u8> {
     encode_png(&render(world, tile))
 }
 
+/// Render at an explicit LOD: Close = zoomed village snapshot,
+/// Medium = simplified buildings over a wider window, WholeMap = the
+/// full map with identity markers. Tile sizes map through Lod::from_tile.
+pub fn render_png_lod(world: &World, lod: Lod) -> Vec<u8> {
+    match lod {
+        Lod::Close => render_png_zoomed(world, 16, 54),
+        Lod::Medium => render_png_zoomed(world, 6, 128),
+        Lod::WholeMap => render_png(world, 3),
+    }
+}
+
 /// Pixel-art snapshot zoomed on the largest village: renders the whole
 /// world at `tile` px/cell, then crops a `cells`×`cells` window (wrapping
 /// toroidally) so houses and stick figures are actually visible.
 pub fn render_png_zoomed(world: &World, tile: usize, cells: usize) -> Vec<u8> {
     let full = render(world, tile);
     let (w, h) = (world.config().width, world.config().height);
+    // Zoom on the most architecturally evolved village (territory plus
+    // genome building variety) so the snapshot shows the design.
     let (cx, cy) = world
         .alive_villages()
-        .max_by_key(|v| v.territory())
+        .max_by_key(|v| {
+            let variety = village_buildings(v)
+                .iter()
+                .filter(|b| b.kind != BuildingKind::House)
+                .count();
+            v.territory() + variety * 40
+        })
         .map(|v| v.centroid(w, h))
         .unwrap_or((w as f32 / 2.0, h as f32 / 2.0));
     let size = (cells * tile).min(full.width).min(full.height);
@@ -754,5 +1359,34 @@ mod tests {
         assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 768);
         assert_eq!(u32::from_be_bytes(png[20..24].try_into().unwrap()), 768);
         assert!(png.len() > 100_000);
+    }
+
+    #[test]
+    fn lod_renders_differ_and_stay_colourful() {
+        let mut w = World::new(Config {
+            width: 128, height: 128, initial_villages: 12,
+            max_villages: 200, seed: 42,
+        });
+        w.run(900);
+        for (tile, min_colours) in [(12usize, 60usize), (5, 40), (3, 25)] {
+            let canvas = render(&w, tile);
+            assert_eq!((canvas.width, canvas.height), (128 * tile, 128 * tile));
+            let colours: std::collections::HashSet<Rgb> =
+                canvas.pixels.iter().copied().collect();
+            assert!(
+                colours.len() > min_colours,
+                "tile {tile} ({:?}) too flat: {} colours",
+                Lod::from_tile(tile), colours.len()
+            );
+        }
+        // Whole-map identity markers: roof-coloured blobs exist.
+        let whole = render(&w, 3);
+        let marker_px = whole.pixels.iter()
+            .filter(|p| **p == [245, 245, 240]).count();
+        assert!(marker_px > 20, "no whole-map marker rings: {marker_px}");
+        for lod in [Lod::Close, Lod::Medium, Lod::WholeMap] {
+            let png = render_png_lod(&w, lod);
+            assert_eq!(&png[..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
+        }
     }
 }

@@ -1,5 +1,28 @@
 # Changelog
 
+## 3.3.0 — Evolved architecture & pixel UI (معماری تکامل‌یافته)
+
+* Design research applied (principles only, original sprites): buildings
+  Necesse, terrain Stardew Valley, layout/territory Songs of Syx,
+  inhabitants Necesse + Stardew, defence Necesse, readability RimWorld,
+  battle/events RimWorld + Necesse.
+* Architecture now follows the genome in both renderers (Rust + Android):
+  fertility → farms/gardens/barns/granary, defence → towers/walls/gate,
+  expansion → scattered outbuildings + development paths, aggression →
+  military camp/banners/training yard, generation/lineage → roof and flag
+  variants. New buildings: barn, granary, workshop, shrine/totem, market
+  stall, house variants — grid-spaced, no overlaps.
+* Villager roles with real routes: farmer home↔field with hoe swing,
+  soldier wall patrol, migrant with pack/cart on the development road,
+  builder and woodcutter.
+* Zoom LOD: close full detail, medium simplified buildings, whole-map
+  identity markers (lineage colour, trait icon, flag, largest names).
+* Pixel-style UI panels/buttons/icons/stats harmonised with the world;
+  Persian text stays readable; scene still clipped away from UI.
+* Terrain biome edge blending, texture variation, textured paths.
+* Rust: shared building/LOD/role spec in `evoui-core` with tests
+  (21 tests), CLI snapshot accepts `close|medium|whole`.
+
 ## 3.2.0 — Villages are the app (دهکده‌ها خودِ اپ‌اند)
 
 * The app now opens directly into the pixel-art villages scene.

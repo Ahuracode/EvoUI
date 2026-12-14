@@ -1,9 +1,10 @@
-//! Headless demo: `cargo run -p evoui-core -- [ticks] [seed] [size] [png]`
+//! Headless demo: `cargo run -p evoui-core -- [ticks] [seed] [size] [png] [lod]`
+//! `lod` is optional: close (default, zoomed village) | medium | whole.
 //! Prints periodic stats and a final ASCII map (letter = lineage).
 //! With a fourth argument ending in `.png`, also writes a pixel-art
 //! snapshot (terrain, pixel houses, stick-figure villagers, battles).
 
-use evoui_core::{Config, World};
+use evoui_core::{building_count, village_buildings, BuildingKind, Config, Lod, World};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -59,10 +60,34 @@ fn main() {
             v.traits.mutation_rate,
         );
     }
+    if let Some(top) = alive.first() {
+        // Genome-evolved architecture of the largest village (shared spec).
+        let specs = village_buildings(top);
+        let kinds = [
+            BuildingKind::House, BuildingKind::Barn, BuildingKind::Granary,
+            BuildingKind::Farm, BuildingKind::Garden, BuildingKind::Workshop,
+            BuildingKind::Shrine, BuildingKind::MarketStall, BuildingKind::Tower,
+            BuildingKind::Wall, BuildingKind::Gate, BuildingKind::MilitaryCamp,
+            BuildingKind::Banner, BuildingKind::TrainingYard, BuildingKind::Outbuilding,
+        ];
+        let parts: Vec<String> = kinds
+            .iter()
+            .filter_map(|k| {
+                let n = building_count(&specs, *k);
+                (n > 0).then(|| format!("{k:?}x{n}"))
+            })
+            .collect();
+        println!("largest village buildings: {}", parts.join(" "));
+    }
     println!("state_hash = {:016x}", world.state_hash());
     if let Some(path) = args.get(4).filter(|a| a.ends_with(".png")) {
-        let png = evoui_core::render::render_png_zoomed(&world, 12, 128);
+        let lod = match args.get(5).map(|a| a.as_str()) {
+            Some("medium") => Lod::Medium,
+            Some("whole") => Lod::WholeMap,
+            _ => Lod::Close,
+        };
+        let png = evoui_core::render::render_png_lod(&world, lod);
         std::fs::write(path, &png).expect("write png snapshot");
-        println!("pixel-art snapshot: {path} ({} bytes)", png.len());
+        println!("pixel-art snapshot ({lod:?}): {path} ({} bytes)", png.len());
     }
 }

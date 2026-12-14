@@ -41,25 +41,35 @@ needed to obtain the APK.
 
 ## Pixel-art scene
 
-- Terrain tiles: water with waves, grass, pine forest, snow-capped mountains, sand.
-- Each village is a cluster of pixel houses with lineage-coloured roofs, lit
-  windows and doors; bigger villages have more and larger houses, defensive
-  villages get a stone watchtower with flag and a wooden palisade, and there
-  are crop fields.
-- Animated stick-figure villagers (آدمک پیکسلی): farmers and wanderers walk
-  around each village with moving legs, soldiers with swords fight at battle
-  flashes, settler caravans walk the dotted path to a daughter village, and
+- Terrain tiles: water with waves, grass, pine forest, snow-capped mountains,
+  sand — with biome edge blending, texture variation and textured paths
+  (Stardew Valley as terrain reference).
+- **Architecture evolves with the genome** (Necesse as building reference):
+  high fertility → farms, gardens, barns, granary; high defence → towers,
+  palisade/stone walls, gate; high expansion → scattered outbuildings and
+  development paths; high aggression → military camp, banners, training
+  yard; generation/lineage → roof and flag variants. Building variety
+  includes house variants, barn, granary, workshop, shrine/totem and market
+  stall, all original in-code pixel sprites on a spaced grid.
+- Animated stick-figure villagers with roles (آدمک پیکسلی): farmers swing a
+  hoe in the fields, soldiers march the wall patrol with swords, migrants
+  walk the development road with pack and cart, builders and woodcutters
+  work their routes; settler caravans found daughter villages, and
   fire/smoke marks captured cells and extinct villages.
+- **Zoom LOD** (RimWorld readability): close = full detail, medium =
+  simplified buildings, whole map = village identity markers (lineage
+  colour, dominant-trait icon, flag, name labels for the largest).
 - Pinch to zoom (whole map ↔ street level), drag to pan on the toroidal map;
   the scene starts zoomed on the largest village. Pause / speed / new-world /
   whole-map controls, live stats and the largest villages with their traits.
-- Layout follows pixel village / city-builder games (Stardew Valley,
-  Townscaper, Age of Empires, RimWorld): houses on a spaced grid around a
-  central plaza with a well, dirt paths to doors, fields outside, walls on
-  the perimeter, trees kept clear of villages, door-height villagers —
-  proportionate sizes, no overlaps, nothing messy. UI panels are fixed with
-  solid backgrounds and the scene is clipped to its own box, so sprites
-  never draw over the description or buttons.
+- Layout follows pixel village / city-builder games (Necesse, Stardew
+  Valley, Songs of Syx, RimWorld): houses on a spaced grid around a central
+  plaza with a well, dirt paths to doors, fields outside, walls on the
+  perimeter, trees kept clear of villages, door-height villagers —
+  proportionate sizes, no overlaps, nothing messy. Panels, buttons and
+  stats use a pixel visual language harmonised with the world; UI panels
+  are fixed with solid backgrounds and the scene is clipped to its own box,
+  so sprites never draw over the description or buttons.
 
 ## Code
 
