@@ -10,6 +10,7 @@ import dev.evoui.evolution.engine.EvolutionEngine
 import dev.evoui.evolution.engine.GenerationStats
 import dev.evoui.evolution.engine.Individual
 import dev.evoui.evolution.engine.Population
+import dev.evoui.evolution.fitness.BehavioralSignals
 import dev.evoui.evolution.fitness.CandidateFeedback
 import dev.evoui.evolution.fitness.FitnessWeights
 import dev.evoui.evolution.fitness.PropertyRating
@@ -28,6 +29,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.Json
 
 /**
@@ -47,7 +49,11 @@ class EvolutionRepository(
 
     private val mutex = Mutex()
 
+    /** Opt-in, in-memory only: feature opens per genome. Never written to disk. */
+    private val behavioralSignals = ConcurrentHashMap<String, ConcurrentHashMap<String, Int>>()
+
     suspend fun initialize() = withContext(dispatcher) {
+        var evolveOnStart = false
         mutex.withLock {
             val settings = settingsRepository.current()
             val storedGenerations = dao.allGenerations()
@@ -76,7 +82,34 @@ class EvolutionRepository(
                 settings = settings,
                 championId = population.best?.id,
             )
+            evolveOnStart = settings.autoEvolve
         }
+        // "Automatic adaptation": exactly one generation per app session, off the main thread.
+        if (evolveOnStart) evolve()
+    }
+
+    /** Records an opted-in behavioural signal for the interface that is currently live. */
+    fun recordBehavior(destination: String) {
+        val current = _state.value
+        if (!current.settings.behavioralEnabled) return
+        val hash = GenomeCodec.hash(current.activeGenome)
+        val counters = behavioralSignals.computeIfAbsent(hash) { ConcurrentHashMap() }
+        counters.merge(destination, 1, Int::plus)
+    }
+
+    private fun withBehavioralSignals(feedback: Map<String, CandidateFeedback>): Map<String, CandidateFeedback> {
+        val current = _state.value
+        if (!current.settings.behavioralEnabled) return feedback
+        val hash = GenomeCodec.hash(current.activeGenome)
+        val counters = behavioralSignals[hash]?.toMap() ?: return feedback
+        if (counters.isEmpty()) return feedback
+        val signals = BehavioralSignals(
+            sessions = 1,
+            featureOpens = counters,
+            navigationActions = counters.values.sum(),
+        )
+        val existing = feedback[hash] ?: CandidateFeedback.EMPTY
+        return feedback + (hash to existing.copy(behavioral = signals))
     }
 
     /** Runs exactly one generation. Expensive work never touches the main thread. */
@@ -88,7 +121,7 @@ class EvolutionRepository(
             try {
                 val population = current.population
                     ?: EvolutionEngine(settingsRepository.engineConfig(current.settings)).bootstrap()
-                val feedback = aggregate(dao.allFeedback(), dao.allComparisons())
+                val feedback = withBehavioralSignals(aggregate(dao.allFeedback(), dao.allComparisons()))
                 // Seeded per generation: a re-run of generation N reproduces generation N+1.
                 val config = settingsRepository.engineConfig(current.settings)
                     .copy(seed = current.settings.seed + population.generation * 7919L)
@@ -315,7 +348,7 @@ class EvolutionRepository(
     }
 
     suspend fun refreshFitness() = withContext(dispatcher) {
-        val feedback = aggregate(dao.allFeedback(), dao.allComparisons())
+        val feedback = withBehavioralSignals(aggregate(dao.allFeedback(), dao.allComparisons()))
         val current = _state.value
         val population = current.population ?: return@withContext
         val rescored = EvolutionEngine(settingsRepository.engineConfig(current.settings))
@@ -329,7 +362,7 @@ class EvolutionRepository(
     }
 
     private suspend fun refreshAfterFeedback() {
-        val feedback = aggregate(dao.allFeedback(), dao.allComparisons())
+        val feedback = withBehavioralSignals(aggregate(dao.allFeedback(), dao.allComparisons()))
         val current = _state.value
         val population = current.population ?: return
         val rescored = EvolutionEngine(settingsRepository.engineConfig(current.settings))

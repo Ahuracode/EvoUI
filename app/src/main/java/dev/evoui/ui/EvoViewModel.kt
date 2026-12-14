@@ -55,6 +55,10 @@ class EvoViewModel(
         message = null
     }
 
+    fun onDestinationOpened(destination: String) {
+        evolution.recordBehavior(destination)
+    }
+
     fun evolve() {
         viewModelScope.launch {
             evolution.evolve()

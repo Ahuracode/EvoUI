@@ -40,6 +40,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -119,6 +120,7 @@ private fun EvoShell(
     val scope = rememberCoroutineScope()
 
     val onSelect: (DestinationId) -> Unit = { destination ->
+        viewModel.onDestinationOpened(destination.name)
         navController.navigate(destination.route) {
             launchSingleTop = true
             popUpTo(DestinationId.HOME.route) { saveState = true }
@@ -148,12 +150,12 @@ private fun EvoShell(
                         modifier = Modifier.padding(LocalEvoSpacing.current.m),
                     )
                     items.forEach { item ->
-                        NavigationRailItem(
+                        NavigationDrawerItem(
                             selected = item.destination == currentDestination,
                             onClick = { onSelect(item.destination) },
                             icon = { Icon(iconFor(item.destination, phenotype.navigation.iconStyle), contentDescription = item.label) },
                             label = { Text(item.label) },
-                            alwaysShowLabel = phenotype.navigation.showLabels,
+                            modifier = Modifier.padding(horizontal = 12.dp),
                         )
                     }
                 }

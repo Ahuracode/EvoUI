@@ -117,7 +117,7 @@ fun SettingsScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
             ToggleRow("Collect explicit feedback", "Ratings, likes and pairwise preferences", settings.feedbackEnabled, viewModel::setFeedbackEnabled)
             ToggleRow(
                 "Behavioural signals (off by default)",
-                "Optional counters such as feature opens. Never uploaded and never treated as satisfaction.",
+                "Optional counters such as feature opens. Kept in memory for this session, never written to disk, never uploaded, never treated as satisfaction.",
                 settings.behavioralEnabled,
                 viewModel::setBehavioralEnabled,
             )
