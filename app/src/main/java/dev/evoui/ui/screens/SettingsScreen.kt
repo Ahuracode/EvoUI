@@ -45,62 +45,62 @@ fun SettingsScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
             .padding(spacing.m),
         verticalArrangement = Arrangement.spacedBy(spacing.m),
     ) {
-        SectionHeader("Preferences", "Everything is local to this installation")
+        SectionHeader("ترجیحات", "همه‌چیز محلی و مخصوص همین نصب است")
 
         EvoCard(phenotype) {
-            Text("Evolution", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("تکامل", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(spacing.s))
-            Text("Population size: ${settings.populationSize}", style = MaterialTheme.typography.bodyMedium)
+            Text("اندازهٔ جمعیت: ${settings.populationSize}", style = MaterialTheme.typography.bodyMedium)
             Slider(
                 value = settings.populationSize.toFloat(),
                 onValueChange = { viewModel.setPopulationSize(it.toInt()) },
                 valueRange = 6f..48f,
                 steps = 41,
             )
-            Text("Base mutation rate: ${"%.2f".format(settings.mutationRate)}", style = MaterialTheme.typography.bodyMedium)
+            Text("نرخ پایهٔ جهش: ${"%.2f".format(settings.mutationRate)}", style = MaterialTheme.typography.bodyMedium)
             Slider(
                 value = settings.mutationRate.toFloat(),
                 onValueChange = { viewModel.setMutationRate(it.toDouble()) },
                 valueRange = 0.02f..0.8f,
             )
             ToggleRow(
-                "Automatic adaptation",
-                "Evolve one generation whenever the app starts a new session",
+                "سازگاری خودکار",
+                "در هر نشست، یک نسل تکامل پیدا کند",
                 settings.autoEvolve,
                 viewModel::setAutoEvolve,
             )
             ToggleRow(
-                "Manual approval",
-                "New genomes are proposed in the Laboratory and only applied when you accept them",
+                "تأیید دستی",
+                "ژنوم‌های تازه در آزمایشگاه پیشنهاد می‌شوند و فقط با پذیرش شما اعمال می‌گردند",
                 settings.requireApproval,
                 viewModel::setRequireApproval,
             )
         }
 
         EvoCard(phenotype) {
-            Text("Fitness weights", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("وزن اهداف تناسب", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                "Weights are normalised, so only their ratio matters.",
+                "وزن‌ها نرمال می‌شوند، پس فقط نسبت آن‌ها مهم است.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(spacing.s))
-            WeightSlider("Satisfaction", settings.weights.satisfaction) { value ->
+            WeightSlider("رضایت", settings.weights.satisfaction) { value ->
                 viewModel.setWeight { it.copy(satisfaction = value) }
             }
-            WeightSlider("Accessibility", settings.weights.accessibility) { value ->
+            WeightSlider("دسترس‌پذیری", settings.weights.accessibility) { value ->
                 viewModel.setWeight { it.copy(accessibility = value) }
             }
-            WeightSlider("Usability", settings.weights.usability) { value ->
+            WeightSlider("کاربردپذیری", settings.weights.usability) { value ->
                 viewModel.setWeight { it.copy(usability = value) }
             }
-            WeightSlider("Efficiency", settings.weights.efficiency) { value ->
+            WeightSlider("کارایی", settings.weights.efficiency) { value ->
                 viewModel.setWeight { it.copy(efficiency = value) }
             }
-            WeightSlider("Consistency", settings.weights.consistency) { value ->
+            WeightSlider("انسجام", settings.weights.consistency) { value ->
                 viewModel.setWeight { it.copy(consistency = value) }
             }
-            WeightSlider("Novelty", settings.weights.novelty) { value ->
+            WeightSlider("نوآوری", settings.weights.novelty) { value ->
                 viewModel.setWeight { it.copy(novelty = value) }
             }
             Objective.entries.forEach { objective ->
@@ -113,50 +113,50 @@ fun SettingsScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
         }
 
         EvoCard(phenotype) {
-            Text("Feedback and privacy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            ToggleRow("Collect explicit feedback", "Ratings, likes and pairwise preferences", settings.feedbackEnabled, viewModel::setFeedbackEnabled)
+            Text("بازخورد و حریم خصوصی", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            ToggleRow("جمع‌آوری بازخورد صریح", "امتیازها، پسندیدن‌ها و ترجیح‌های جفتی", settings.feedbackEnabled, viewModel::setFeedbackEnabled)
             ToggleRow(
-                "Behavioural signals (off by default)",
-                "Optional counters such as feature opens. Kept in memory for this session, never written to disk, never uploaded, never treated as satisfaction.",
+                "سیگنال‌های رفتاری (به‌طور پیش‌فرض خاموش)",
+                "شمارنده‌های اختیاری مثل بازشدن ویژگی‌ها. فقط در حافظهٔ همین نشست می‌مانند، ذخیره یا ارسال نمی‌شوند و هرگز معادل رضایت نیستند.",
                 settings.behavioralEnabled,
                 viewModel::setBehavioralEnabled,
             )
             Spacer(Modifier.height(spacing.s))
             Text(
-                "EvoUI has no account, no network permission and no analytics. Genomes, ratings and history stay in this app's private storage until you delete them or export them.",
+                "EvoUI حساب کاربری، مجوز اینترنت و هیچ ابزار تحلیلی ندارد. ژنوم‌ها، امتیازها و تاریخچه تا زمانی که حذف یا برون‌بری کنید در حافظهٔ خصوصی برنامه می‌مانند.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
         EvoCard(phenotype) {
-            Text("Maintenance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("نگهداری", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(spacing.s))
             Row(horizontalArrangement = Arrangement.spacedBy(spacing.s)) {
-                OutlinedButton(onClick = { viewModel.resetEvolution() }) { Text("Reset evolution") }
-                OutlinedButton(onClick = { viewModel.revertToDefault() }) { Text("Reference UI") }
+                OutlinedButton(onClick = { viewModel.resetEvolution() }) { Text("بازنشانی تکامل") }
+                OutlinedButton(onClick = { viewModel.revertToDefault() }) { Text("رابط مرجع") }
             }
             Spacer(Modifier.height(spacing.s))
-            Button(onClick = { viewModel.deletePersonalization() }) { Text("Delete all personalisation data") }
+            Button(onClick = { viewModel.deletePersonalization() }) { Text("حذف همهٔ داده‌های شخصی‌سازی") }
         }
 
         EvoCard(phenotype) {
-            Text("About and attribution", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("درباره و انتساب", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(spacing.s))
             Text(
-                "EvoUI 1.0.0 · an evolutionary, self-adaptive Android application.\n\n" +
-                    "Architecture and evolutionary concepts were informed by NanoPond " +
-                    "(https://github.com/ppareit/NanoPond), Copyright (C) Pieter Pareit, " +
-                    "released under GPL-3.0. EvoUI contains no NanoPond source code, no " +
-                    "NanoPond virtual machine and no NanoPond artwork; the artificial-life " +
-                    "engine is documented as an isolated reference in docs/NANOPOND_AUDIT.md.\n\n" +
-                    "EvoUI itself is distributed under GPL-3.0. See LICENSE and " +
-                    "THIRD_PARTY_NOTICES.md for the full provenance audit.",
+                "EvoUI 1.0.0 · یک اپلیکیشن اندرویدی تکاملی و خودسازگار.\n\n" +
+                    "معماری و مفاهیم تکاملی با مطالعهٔ NanoPond " +
+                    "(https://github.com/ppareit/NanoPond) اثر Pieter Pareit و با مجوز " +
+                    "GPL-3.0 شکل گرفته است. EvoUI هیچ کد، هیچ ماشین مجازی و هیچ اثر هنری از " +
+                    "NanoPond ندارد؛ موتور زندگی مصنوعی به‌عنوان مرجع جداگانه در " +
+                    "docs/NANOPOND_AUDIT.md مستند شده است.\n\n" +
+                    "خود EvoUI نیز زیر مجوز GPL-3.0 منتشر می‌شود. برای جزئیات به LICENSE و " +
+                    "THIRD_PARTY_NOTICES.md مراجعه کنید.",
                 style = MaterialTheme.typography.bodySmall,
             )
             HorizontalDivider(Modifier.padding(vertical = spacing.s))
             Text(
-                "Population ${settings.populationSize} · mutation ${"%.2f".format(settings.mutationRate)} · seed ${settings.seed} · schema v1",
+                "جمعیت ${settings.populationSize} · جهش ${"%.2f".format(settings.mutationRate)} · بذر ${settings.seed} · طرح‌وارهٔ v1",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Water
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.History
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Water
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -79,6 +81,7 @@ import dev.evoui.ui.screens.HomeScreen
 import dev.evoui.ui.screens.InspectorScreen
 import dev.evoui.ui.screens.LabScreen
 import dev.evoui.ui.screens.NotesScreen
+import dev.evoui.ui.screens.PondScreen
 import dev.evoui.ui.screens.SettingsScreen
 import dev.evoui.ui.screens.TasksScreen
 import dev.evoui.ui.theme.EvoTheme
@@ -169,7 +172,7 @@ private fun EvoShell(
                             Column {
                                 Text(currentDestination.label, style = MaterialTheme.typography.titleLarge)
                                 Text(
-                                    "generation ${state.generation} · ${phenotype.typography.family.label} · ${if (phenotype.palette.dark) "dark" else "light"}",
+                                    "نسل ${state.generation} · ${phenotype.typography.family.label} · ${if (phenotype.palette.dark) "تیره" else "روشن"}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -178,7 +181,7 @@ private fun EvoShell(
                         navigationIcon = {
                             if (useDrawer) {
                                 IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                    Icon(Icons.Filled.Menu, contentDescription = "Open navigation")
+                                    Icon(Icons.Filled.Menu, contentDescription = "باز کردن ناوبری")
                                 }
                             }
                         },
@@ -270,6 +273,7 @@ private fun EvoNavHost(
         exitTransition = { exit },
     ) {
         composable(DestinationId.HOME.route) { HomeScreen(viewModel, phenotype) { destination -> navController.navigate(destination.route) } }
+        composable(DestinationId.POND.route) { PondScreen(viewModel, phenotype) }
         composable(DestinationId.NOTES.route) { NotesScreen(viewModel, phenotype) }
         composable(DestinationId.TASKS.route) { TasksScreen(viewModel, phenotype) }
         composable(DestinationId.FOCUS.route) { FocusScreen(viewModel, phenotype) }
@@ -284,6 +288,7 @@ private fun EvoNavHost(
 private fun iconFor(destination: DestinationId, style: IconStyle): ImageVector = when (style) {
     IconStyle.FILLED -> when (destination) {
         DestinationId.HOME -> Icons.Filled.Home
+        DestinationId.POND -> Icons.Filled.Water
         DestinationId.NOTES -> Icons.Filled.Description
         DestinationId.TASKS -> Icons.Filled.CheckCircle
         DestinationId.FOCUS -> Icons.Filled.Timer
@@ -294,6 +299,7 @@ private fun iconFor(destination: DestinationId, style: IconStyle): ImageVector =
     }
     else -> when (destination) {
         DestinationId.HOME -> Icons.Outlined.Home
+        DestinationId.POND -> Icons.Outlined.Water
         DestinationId.NOTES -> Icons.Outlined.Description
         DestinationId.TASKS -> Icons.Outlined.CheckCircle
         DestinationId.FOCUS -> Icons.Outlined.Timer

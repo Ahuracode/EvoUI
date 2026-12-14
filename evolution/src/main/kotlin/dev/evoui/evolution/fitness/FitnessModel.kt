@@ -5,12 +5,12 @@ import kotlinx.serialization.Serializable
 /** The optimisation objectives. Every objective is normalised to 0..1. */
 @Serializable
 enum class Objective(val label: String, val description: String) {
-    SATISFACTION("Satisfaction", "Explicit user ratings, likes and pairwise preferences"),
-    ACCESSIBILITY("Accessibility", "Contrast, type size, labelling and touch spacing"),
-    USABILITY("Usability", "Navigation size, density and widget load"),
-    EFFICIENCY("Efficiency", "How directly the interface exposes the enabled features"),
-    CONSISTENCY("Consistency", "Internal coherence of palette, shapes and motion"),
-    NOVELTY("Novelty", "Genetic distance from the current population"),
+    SATISFACTION("رضایت", "امتیازهای صریح کاربر، پسندیدن‌ها و ترجیح‌های جفتی"),
+    ACCESSIBILITY("دسترس‌پذیری", "کنتراست، اندازهٔ متن، برچسب‌ها و فاصلهٔ لمس"),
+    USABILITY("کاربردپذیری", "اندازهٔ ناوبری، چگالی و تعداد ویجت‌ها"),
+    EFFICIENCY("کارایی", "میزان دسترسی مستقیم به ویژگی‌های فعال"),
+    CONSISTENCY("انسجام", "هماهنگی درونی پالت، شکل‌ها و حرکت"),
+    NOVELTY("نوآوری", "فاصلهٔ ژنتیکی از جمعیت کنونی"),
 }
 
 /**

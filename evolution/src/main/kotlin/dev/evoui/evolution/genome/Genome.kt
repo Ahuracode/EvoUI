@@ -29,26 +29,26 @@ data class Genome(
 
 @Serializable
 enum class FontFamilyKey(val label: String) {
-    SANS("Sans"),
-    SERIF("Serif"),
-    MONO("Mono"),
-    ROUNDED("Rounded"),
-    CONDENSED("Condensed"),
+    SANS("ساده"),
+    SERIF("سریف"),
+    MONO("مونو"),
+    ROUNDED("گرد"),
+    CONDENSED("فشرده"),
 }
 
 @Serializable
 enum class WeightKey(val label: String, val materialWeight: Int) {
-    LIGHT("Light", 300),
-    REGULAR("Regular", 400),
-    MEDIUM("Medium", 500),
-    BOLD("Bold", 700),
+    LIGHT("نازک", 300),
+    REGULAR("معمولی", 400),
+    MEDIUM("میانگین", 500),
+    BOLD("ضخیم", 700),
 }
 
 @Serializable
 enum class HeadingTreatment(val label: String) {
-    STANDARD("Standard"),
-    EMPHASISED("Emphasised"),
-    COMPACT("Compact"),
+    STANDARD("استاندارد"),
+    EMPHASISED("برجسته"),
+    COMPACT("فشرده"),
 }
 
 @Serializable
@@ -72,19 +72,19 @@ data class TypographyGene(
 
 @Serializable
 enum class HarmonyStrategy(val label: String, val secondaryOffset: Double, val tertiaryOffset: Double) {
-    ANALOGOUS("Analogous", 28.0, -32.0),
-    COMPLEMENTARY("Complementary", 180.0, 152.0),
-    SPLIT_COMPLEMENTARY("Split", 150.0, -150.0),
-    TRIADIC("Triadic", 120.0, 240.0),
-    MONOCHROME("Monochrome", 0.0, 0.0),
+    ANALOGOUS("همجوار", 28.0, -32.0),
+    COMPLEMENTARY("مکمل", 180.0, 152.0),
+    SPLIT_COMPLEMENTARY("مکمل شکسته", 150.0, -150.0),
+    TRIADIC("سه‌گانه", 120.0, 240.0),
+    MONOCHROME("تک‌رنگ", 0.0, 0.0),
 }
 
 @Serializable
 enum class CardStyle(val label: String) {
-    FILLED("Filled"),
-    OUTLINED("Outlined"),
-    ELEVATED("Elevated"),
-    FLAT("Flat"),
+    FILLED("پرشده"),
+    OUTLINED("خط‌دار"),
+    ELEVATED("برجسته"),
+    FLAT("تخت"),
 }
 
 @Serializable
@@ -106,9 +106,9 @@ data class PaletteGene(
 
 @Serializable
 enum class Density(val label: String, val spacingFactor: Double) {
-    COMPACT("Compact", 0.82),
-    COMFORTABLE("Comfortable", 1.0),
-    SPACIOUS("Spacious", 1.22),
+    COMPACT("فشرده", 0.82),
+    COMFORTABLE("راحت", 1.0),
+    SPACIOUS("جادار", 1.22),
 }
 
 @Serializable
@@ -134,17 +134,17 @@ data class LayoutGene(
 
 @Serializable
 enum class NavigationStyle(val label: String) {
-    BOTTOM_BAR("Bottom bar"),
-    NAVIGATION_RAIL("Rail"),
-    DRAWER("Drawer"),
-    SCROLLABLE_TABS("Tabs"),
+    BOTTOM_BAR("نوار پایین"),
+    NAVIGATION_RAIL("نوار کنار"),
+    DRAWER("کشو"),
+    SCROLLABLE_TABS("زبانه‌ها"),
 }
 
 @Serializable
 enum class IconStyle(val label: String) {
-    OUTLINED("Outlined"),
-    FILLED("Filled"),
-    ROUNDED("Rounded"),
+    OUTLINED("خط‌دار"),
+    FILLED("پرشده"),
+    ROUNDED("گرد"),
 }
 
 @Serializable
@@ -153,15 +153,15 @@ data class NavigationGene(
     val showLabels: Boolean = true,
     val iconStyle: IconStyle = IconStyle.OUTLINED,
     /** Ordered set of destinations. Missing required destinations are re-inserted by the validator. */
-    val order: List<String> = listOf("HOME", "NOTES", "LAB", "SETTINGS"),
+    val order: List<String> = listOf("HOME", "POND", "NOTES", "LAB", "SETTINGS"),
 )
 
 @Serializable
 enum class Transition(val label: String) {
-    NONE("None"),
-    FADE("Fade"),
-    SLIDE("Slide"),
-    SHARED_AXIS("Shared axis"),
+    NONE("بدون"),
+    FADE("محو"),
+    SLIDE("لغزش"),
+    SHARED_AXIS("محور مشترک"),
 }
 
 @Serializable
@@ -186,9 +186,9 @@ data class FeaturesGene(
 
 @Serializable
 enum class WidgetLayout(val label: String) {
-    STACK("Stack"),
-    TWO_COLUMN("Two column"),
-    FEATURED("Featured"),
+    STACK("ستونی"),
+    TWO_COLUMN("دو ستونی"),
+    FEATURED("شاخص"),
 }
 
 @Serializable

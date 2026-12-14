@@ -29,6 +29,7 @@ Test reports: `evolution/build/reports/tests/test/index.html` and
 | `EvolutionEngineTest` | 11 | bootstrap validity and diversity, generation transitions, elitism, strong feedback produces the champion, identical seeds reproduce identical populations, different seeds and different feedback diverge, diversity retained over 8 generations, adaptive mutation moves, population JSON round trip, child/parent distance |
 | `EvolutionPerformanceTest` | 2 | 20 generations × 40 individuals within budget; 2 000 genome decodes within budget |
 | `PhenotypeSnapshotTest` | 1 (opt-in) | renders `docs/screenshots/*.png` from real evolved genomes; asserts both synthetic users converge |
+| `PondSnapshotTest` | 2 (1 opt-in) | deterministic genome→organism sampling, colours differ per genome, positions stay in bounds, renders `docs/screenshots/pond-preview.png` |
 | `FeedbackAggregationTest` (app) | 4 | per-genome aggregation of ratings/reactions, pairwise wins and losses, ignored junk input, derived state metrics |
 
 Instrumented (`app/src/androidTest`):

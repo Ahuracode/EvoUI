@@ -31,11 +31,11 @@ enum class FeatureId(
     val tagline: String,
     val required: Boolean = false,
 ) {
-    NOTES("Notes", "Capture and search everything worth keeping", required = true),
-    TASKS("Tasks", "A lightweight checklist for the current day"),
-    FOCUS("Focus", "A quiet timer for deep work sessions"),
-    SEARCH("Search", "Jump straight to any note or task"),
-    INSIGHTS("Insights", "Local, private statistics about your evolutions"),
+    NOTES("یادداشت‌ها", "هر چیزی که ارزش نگه داشتن دارد را ثبت کنید", required = true),
+    TASKS("کارها", "چک‌لیست سبک برای امروز"),
+    FOCUS("تمرکز", "زمان‌سنج آرام برای کار عمیق"),
+    SEARCH("جست‌وجو", "پرش سریع به هر یادداشت یا کار"),
+    INSIGHTS("بینش‌ها", "آمار محلی و خصوصی تکامل شما"),
 }
 
 enum class WidgetId(
@@ -44,11 +44,11 @@ enum class WidgetId(
     /** Always kept, so the dashboard can never be rendered empty. */
     val essential: Boolean = false,
 ) {
-    EVOLUTION_RECAP("Evolution recap", requiredFeature = null, essential = true),
-    QUICK_CAPTURE("Quick capture", requiredFeature = FeatureId.NOTES),
-    TASK_PROGRESS("Task progress", requiredFeature = FeatureId.TASKS),
-    FOCUS_TIMER("Focus timer", requiredFeature = FeatureId.FOCUS),
-    RECENT_NOTES("Recent notes", requiredFeature = FeatureId.NOTES),
+    EVOLUTION_RECAP("مرور تکامل", requiredFeature = null, essential = true),
+    QUICK_CAPTURE("ثبت سریع", requiredFeature = FeatureId.NOTES),
+    TASK_PROGRESS("پیشرفت کارها", requiredFeature = FeatureId.TASKS),
+    FOCUS_TIMER("زمان‌سنج تمرکز", requiredFeature = FeatureId.FOCUS),
+    RECENT_NOTES("یادداشت‌های اخیر", requiredFeature = FeatureId.NOTES),
 }
 
 enum class DestinationId(
@@ -57,12 +57,13 @@ enum class DestinationId(
     val required: Boolean = false,
     val requiresFeature: FeatureId? = null,
 ) {
-    HOME("Home", "home", required = true),
-    NOTES("Notes", "notes", required = true, requiresFeature = FeatureId.NOTES),
-    TASKS("Tasks", "tasks", requiresFeature = FeatureId.TASKS),
-    FOCUS("Focus", "focus", requiresFeature = FeatureId.FOCUS),
-    LAB("Laboratory", "lab", required = true),
-    HISTORY("History", "history"),
-    INSPECTOR("Inspector", "inspector"),
-    SETTINGS("Settings", "settings", required = true),
+    HOME("خانه", "home", required = true),
+    POND("حوضچه", "pond"),
+    NOTES("یادداشت‌ها", "notes", required = true, requiresFeature = FeatureId.NOTES),
+    TASKS("کارها", "tasks", requiresFeature = FeatureId.TASKS),
+    FOCUS("تمرکز", "focus", requiresFeature = FeatureId.FOCUS),
+    LAB("آزمایشگاه", "lab", required = true),
+    HISTORY("تاریخچه", "history"),
+    INSPECTOR("بازرس", "inspector"),
+    SETTINGS("تنظیمات", "settings", required = true),
 }

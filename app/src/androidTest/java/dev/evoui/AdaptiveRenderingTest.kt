@@ -69,7 +69,7 @@ class AdaptiveRenderingTest {
                 EvoTheme(phenotype) { GenomePreview(phenotype) }
             }
         }
-        composeRule.onNodeWithText("Home").assertIsDisplayed()
-        composeRule.onNodeWithText("Settings").assertIsDisplayed()
+        composeRule.onNodeWithText("خانه").assertIsDisplayed()
+        composeRule.onNodeWithText("تنظیمات").assertIsDisplayed()
     }
 }

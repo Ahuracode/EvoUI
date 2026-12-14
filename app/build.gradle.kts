@@ -14,8 +14,8 @@ android {
         applicationId = "dev.evoui"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -65,6 +65,14 @@ android {
             isUniversalApk = true
         }
     }
+}
+
+tasks.withType<Test>().configureEach {
+    systemProperty("evoui.snapshots", System.getProperty("evoui.snapshots") ?: "false")
+    systemProperty(
+        "evoui.snapshot.dir",
+        System.getProperty("evoui.snapshot.dir") ?: "${rootProject.projectDir}/docs/screenshots",
+    )
 }
 
 ksp {

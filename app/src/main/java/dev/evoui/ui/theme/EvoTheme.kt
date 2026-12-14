@@ -12,10 +12,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.evoui.evolution.genome.FontFamilyKey
@@ -74,6 +76,9 @@ fun EvoTheme(phenotype: UiPhenotype, content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalEvoSpacing provides spacing,
         LocalEvoMotion provides phenotype.motion,
+        // رابط کاربری فارسی است، پس جهت چیدمان راستبهچپ تثبیت میشود؛ این کار
+        // آینهسازی ناوبری و آیکونها را مستقل از زبان دستگاه تضمین میکند.
+        LocalLayoutDirection provides LayoutDirection.Rtl,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

@@ -185,7 +185,7 @@ fun GenomePreview(phenotype: UiPhenotype, modifier: Modifier = Modifier, height:
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text("EvoUI", color = Color(palette.onPrimary), style = MaterialTheme.typography.labelMedium)
-            Text("gen ${phenotype.widgets.size}", color = Color(palette.onPrimary).copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+            Text("نسل ${phenotype.widgets.size}", color = Color(palette.onPrimary).copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
         }
         Column(Modifier.padding(spacing), verticalArrangement = Arrangement.spacedBy(spacing / 2)) {
             Box(

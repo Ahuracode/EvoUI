@@ -57,24 +57,24 @@ fun NotesScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
     }
 
     Column(Modifier.fillMaxSize().padding(spacing.m)) {
-        SectionHeader("Notes", "${notes.size} saved locally · never uploaded")
+        SectionHeader("یادداشت‌ها", "${notes.size} یادداشت، فقط روی همین دستگاه")
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Search notes") },
+            label = { Text("جست‌وجوی یادداشت‌ها") },
             singleLine = true,
         )
         Spacer(Modifier.height(spacing.s))
         FilledTonalButton(onClick = { creating = true }) {
             Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.size(spacing.xs))
-            Text("New note")
+            Text("یادداشت تازه")
         }
         Spacer(Modifier.height(spacing.m))
 
         if (filtered.isEmpty()) {
-            Text("No notes yet.", style = MaterialTheme.typography.bodyMedium)
+            Text("هنوز یادداشتی ثبت نشده.", style = MaterialTheme.typography.bodyMedium)
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(spacing.s)) {
                 items(filtered, key = { it.id }) { note ->
@@ -92,10 +92,10 @@ fun NotesScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
                                 }
                             }
                             IconButton(onClick = { editing = note }) {
-                                Icon(Icons.Filled.Edit, contentDescription = "Edit note")
+                                Icon(Icons.Filled.Edit, contentDescription = "ویرایش یادداشت")
                             }
                             IconButton(onClick = { viewModel.deleteNote(note.id) }) {
-                                Icon(Icons.Filled.Delete, contentDescription = "Delete note")
+                                Icon(Icons.Filled.Delete, contentDescription = "حذف یادداشت")
                             }
                         }
                     }
@@ -108,7 +108,7 @@ fun NotesScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
         NoteDialog(
             title = "",
             body = "",
-            heading = "New note",
+            heading = "یادداشت تازه",
             onDismiss = { creating = false },
             onConfirm = { title, body ->
                 viewModel.addNote(title, body)
@@ -120,7 +120,7 @@ fun NotesScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
         NoteDialog(
             title = note.title,
             body = note.body,
-            heading = "Edit note",
+            heading = "ویرایش یادداشت",
             onDismiss = { editing = null },
             onConfirm = { title, body ->
                 viewModel.updateNote(note.id, title, body)
@@ -148,23 +148,23 @@ private fun NoteDialog(
                 OutlinedTextField(
                     value = titleState,
                     onValueChange = { titleState = it },
-                    label = { Text("Title") },
+                    label = { Text("عنوان") },
                     singleLine = true,
                 )
                 OutlinedTextField(
                     value = bodyState,
                     onValueChange = { bodyState = it },
-                    label = { Text("Body") },
+                    label = { Text("متن") },
                     minLines = 4,
                 )
             }
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(titleState, bodyState) }, enabled = titleState.isNotBlank() || bodyState.isNotBlank()) {
-                Text("Save")
+                Text("ذخیره")
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } },
     )
 }
 
@@ -176,13 +176,13 @@ fun TasksScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
     val done = tasks.count { it.done }
 
     Column(Modifier.fillMaxSize().padding(spacing.m)) {
-        SectionHeader("Tasks", if (tasks.isEmpty()) "A tiny checklist" else "$done of ${tasks.size} complete")
+        SectionHeader("کارها", if (tasks.isEmpty()) "یک چک‌لیست کوچک" else "$done از ${tasks.size} انجام شده")
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = draft,
                 onValueChange = { draft = it },
                 modifier = Modifier.weight(1f),
-                label = { Text("Add a task") },
+                label = { Text("افزودن کار") },
                 singleLine = true,
             )
             Spacer(Modifier.size(spacing.s))
@@ -192,7 +192,7 @@ fun TasksScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
                     draft = ""
                 },
                 enabled = draft.isNotBlank(),
-            ) { Text("Add") }
+            ) { Text("افزودن") }
         }
         Spacer(Modifier.height(spacing.m))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
@@ -206,7 +206,7 @@ fun TasksScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
                         color = if (task.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     )
                     IconButton(onClick = { viewModel.deleteTask(task.id) }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Delete task")
+                        Icon(Icons.Filled.Delete, contentDescription = "حذف کار")
                     }
                 }
                 HorizontalDivider()
@@ -221,7 +221,7 @@ fun FocusScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
     val presets = listOf(5, 15, 25, 45)
 
     Column(Modifier.fillMaxSize().padding(spacing.m), verticalArrangement = Arrangement.spacedBy(spacing.m)) {
-        SectionHeader("Focus", "A local timer. No account, no sync, no tracking.")
+        SectionHeader("تمرکز", "زمان‌سنج محلی؛ بدون حساب، بدون همگام‌سازی، بدون ردیابی.")
         EvoCard(phenotype) {
             Text(
                 formatSeconds(viewModel.focusRemainingSeconds),
@@ -229,25 +229,25 @@ fun FocusScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                if (viewModel.focusRunning) "Running" else "Paused",
+                if (viewModel.focusRunning) "در حال اجرا" else "متوقف",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(spacing.m))
             Row(horizontalArrangement = Arrangement.spacedBy(spacing.s)) {
                 Button(onClick = { viewModel.toggleFocus() }) {
-                    Text(if (viewModel.focusRunning) "Pause" else "Start")
+                    Text(if (viewModel.focusRunning) "توقف موقت" else "شروع")
                 }
-                TextButton(onClick = { viewModel.stopFocus() }) { Text("Stop") }
+                TextButton(onClick = { viewModel.stopFocus() }) { Text("پایان") }
             }
         }
-        Text("Session length", style = MaterialTheme.typography.titleMedium)
+        Text("طول جلسه", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(spacing.s)) {
             presets.forEach { minutes ->
                 FilterChip(
                     selected = viewModel.focusMinutes == minutes,
                     onClick = { viewModel.chooseFocusMinutes(minutes) },
-                    label = { Text("$minutes min") },
+                    label = { Text("$minutes دقیقه") },
                 )
             }
         }

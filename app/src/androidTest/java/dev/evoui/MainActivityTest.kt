@@ -16,8 +16,8 @@ class MainActivityTest {
     @Test
     fun appStartsAndShowsTheHomeDashboard() {
         composeRule.waitUntil(timeoutMillis = 15_000) {
-            composeRule.onAllNodes(hasText("Your interface is evolving")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasText("رابط شما در حال تکامل است")).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Your interface is evolving").assertIsDisplayed()
+        composeRule.onNodeWithText("رابط شما در حال تکامل است").assertIsDisplayed()
     }
 }

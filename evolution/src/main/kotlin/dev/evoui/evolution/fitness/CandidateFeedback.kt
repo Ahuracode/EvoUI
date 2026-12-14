@@ -5,13 +5,13 @@ import kotlinx.serialization.Serializable
 /** The individual UI characteristics a user can rate, 1 (bad) to 5 (excellent). */
 @Serializable
 enum class UiProperty(val label: String) {
-    TYPOGRAPHY("Typography"),
-    COLORS("Colours"),
-    LAYOUT("Layout"),
-    NAVIGATION("Navigation"),
-    ANIMATIONS("Animations"),
-    FEATURES("Feature selection"),
-    OVERALL("Overall satisfaction"),
+    TYPOGRAPHY("تایپوگرافی"),
+    COLORS("رنگ‌ها"),
+    LAYOUT("چیدمان"),
+    NAVIGATION("ناوبری"),
+    ANIMATIONS("انیمیشن‌ها"),
+    FEATURES("انتخاب ویژگی‌ها"),
+    OVERALL("رضایت کلی"),
 }
 
 @Serializable

@@ -36,6 +36,7 @@ import dev.evoui.evolution.phenotype.UiPhenotype
 import dev.evoui.ui.EvoViewModel
 import dev.evoui.ui.components.EvoCard
 import dev.evoui.ui.components.SectionHeader
+import dev.evoui.ui.fa
 import dev.evoui.ui.theme.LocalEvoSpacing
 
 /** Visual genome browser: every gene, its value, and the mutations that produced it. */
@@ -56,7 +57,7 @@ fun InspectorScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
             .padding(spacing.m),
         verticalArrangement = Arrangement.spacedBy(spacing.m),
     ) {
-        SectionHeader("Genetic inspector", "Genome ${GenomeCodec.hash(genome).take(12)}…")
+        SectionHeader("بازرس ژنتیکی", "ژنوم ${GenomeCodec.hash(genome).take(12)}…")
 
         Row(
             Modifier.fillMaxWidth(),
@@ -73,27 +74,27 @@ fun InspectorScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
 
         if (selected != null) {
             EvoCard(phenotype) {
-                Text("Individual", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("id ${selected.shortId} · generation ${selected.generation} · origin ${selected.origin.name.lowercase()}",
+                Text("فرد", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("شناسه ${selected.shortId} · نسل ${selected.generation} · خاستگاه ${selected.origin.fa()}",
                     style = MaterialTheme.typography.bodySmall)
-                Text("fitness ${"%.4f".format(selected.scalar)}", style = MaterialTheme.typography.bodySmall)
+                Text("تناسب ${"%.4f".format(selected.scalar)}", style = MaterialTheme.typography.bodySmall)
                 Text(
-                    "parents: ${selected.parents.joinToString(", ") { it.take(8) }.ifEmpty { "none (seed)" }}",
+                    "والدین: ${selected.parents.joinToString("، ") { it.take(8) }.ifEmpty { "هیچ (بذر)" }}",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
 
         EvoCard(phenotype) {
-            Text("Palette", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("پالت", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(spacing.s))
             Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
                 listOf(
-                    "primary" to resolved.palette.primary,
-                    "secondary" to resolved.palette.secondary,
-                    "tertiary" to resolved.palette.tertiary,
-                    "surface" to resolved.palette.surface,
-                    "background" to resolved.palette.background,
+                    "اصلی" to resolved.palette.primary,
+                    "ثانویه" to resolved.palette.secondary,
+                    "سوم" to resolved.palette.tertiary,
+                    "سطح" to resolved.palette.surface,
+                    "پس‌زمینه" to resolved.palette.background,
                 ).forEach { (label, color) ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Spacer(
@@ -108,14 +109,14 @@ fun InspectorScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
             }
             Spacer(Modifier.height(spacing.s))
             Text(
-                "contrast text/background ${"%.2f".format(resolved.contrast.textOnBackground)} · secondary ${"%.2f".format(resolved.contrast.secondaryTextOnSurface)} · WCAG AA ${if (resolved.contrast.passesWcagAA) "pass" else "fail"}",
+                "کنتراست متن/پس‌زمینه ${"%.2f".format(resolved.contrast.textOnBackground)} · ثانویه ${"%.2f".format(resolved.contrast.secondaryTextOnSurface)} · WCAG AA ${if (resolved.contrast.passesWcagAA) "قبول" else "رد"}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
         EvoCard(phenotype) {
-            Text("Genes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("ژن‌ها", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(spacing.s))
             GeneRow("typography.family", genome.typography.family.name)
             GeneRow("typography.scale", "%.2f".format(genome.typography.scale))
@@ -154,10 +155,10 @@ fun InspectorScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
         }
 
         EvoCard(phenotype) {
-            Text("Mutation history", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("تاریخ جهش‌ها", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             val mutations = selected?.mutations.orEmpty()
             if (mutations.isEmpty()) {
-                Text("This individual was carried over without mutation (elite) or is a seed.",
+                Text("این فرد بدون جهش به نسل بعد منتقل شده (برگزیده) یا یک بذر اولیه است.",
                     style = MaterialTheme.typography.bodySmall)
             } else {
                 mutations.forEach { record ->
@@ -171,7 +172,7 @@ fun InspectorScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
         }
 
         EvoCard(phenotype) {
-            Text("Lineage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("شجره‌نامه", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             val lineage = buildList {
                 var cursor = selected
                 var depth = 0
@@ -184,7 +185,7 @@ fun InspectorScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
             }
             lineage.forEachIndexed { index, individual ->
                 Text(
-                    "${"  ".repeat(index)}${individual.shortId} · gen ${individual.generation} · ${individual.origin.name.lowercase()}",
+                    "${"  ".repeat(index)}${individual.shortId} · نسل ${individual.generation} · ${individual.origin.fa()}",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

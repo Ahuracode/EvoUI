@@ -67,12 +67,12 @@ fun HomeScreen(viewModel: EvoViewModel, phenotype: UiPhenotype, onNavigate: (Des
             item {
                 Column {
                     Text(
-                        "Your interface is evolving",
+                        "رابط شما در حال تکامل است",
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        "Generation ${state.generation} · ${phenotype.widgets.size} widgets · ${phenotype.enabledFeatures.joinToString { it.label }}",
+                        "نسل ${state.generation} · ${phenotype.widgets.size} ویجت · ${phenotype.enabledFeatures.joinToString { it.label }}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -119,9 +119,9 @@ private fun WidgetCard(
         WidgetId.EVOLUTION_RECAP -> EvoCard(phenotype) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Evolution", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("تکامل", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        "Best fitness ${"%.3f".format(state.bestFitness)} · diversity ${"%.2f".format(state.diversity)}",
+                        "بهترین تناسب ${"%.3f".format(state.bestFitness)} · تنوع ${"%.2f".format(state.diversity)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -139,20 +139,20 @@ private fun WidgetCard(
             Spacer(Modifier.height(spacing.s))
             Row(horizontalArrangement = Arrangement.spacedBy(spacing.s)) {
                 Button(onClick = { viewModel.evolve() }, enabled = !state.isEvolving) {
-                    Text(if (state.isEvolving) "Evolving…" else "Evolve now")
+                    Text(if (state.isEvolving) "در حال تکامل…" else "تکامل همین حالا")
                 }
-                OutlinedButton(onClick = { onNavigate(DestinationId.LAB) }) { Text("Laboratory") }
+                OutlinedButton(onClick = { onNavigate(DestinationId.LAB) }) { Text("آزمایشگاه") }
             }
         }
 
         WidgetId.QUICK_CAPTURE -> EvoCard(phenotype) {
-            Text("Quick capture", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("ثبت سریع", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(spacing.s))
             OutlinedTextField(
                 value = quickCapture,
                 onValueChange = onQuickCaptureChange,
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Write something") },
+                label = { Text("چیزی بنویسید") },
                 minLines = 2,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -162,16 +162,16 @@ private fun WidgetCard(
                         onQuickCaptureChange("")
                     },
                     enabled = quickCapture.isNotBlank(),
-                ) { Text("Save note") }
+                ) { Text("ذخیرهٔ یادداشت") }
             }
         }
 
         WidgetId.TASK_PROGRESS -> {
             val done = tasks.count { it.done }
             EvoCard(phenotype) {
-                Text("Task progress", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("پیشرفت کارها", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(
-                    if (tasks.isEmpty()) "No tasks yet" else "$done of ${tasks.size} done",
+                    if (tasks.isEmpty()) "هنوز کاری ثبت نشده" else "$done از ${tasks.size} انجام شده",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -180,12 +180,12 @@ private fun WidgetCard(
                     progress = { if (tasks.isEmpty()) 0f else done.toFloat() / tasks.size },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                TextButton(onClick = { onNavigate(DestinationId.TASKS) }) { Text("Open tasks") }
+                TextButton(onClick = { onNavigate(DestinationId.TASKS) }) { Text("رفتن به کارها") }
             }
         }
 
         WidgetId.FOCUS_TIMER -> EvoCard(phenotype) {
-            Text("Focus", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("تمرکز", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
                 formatSeconds(viewModel.focusRemainingSeconds),
                 style = MaterialTheme.typography.displaySmall,
@@ -193,23 +193,23 @@ private fun WidgetCard(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(spacing.s)) {
                 Button(onClick = { viewModel.toggleFocus() }) {
-                    Text(if (viewModel.focusRunning) "Pause" else "Start")
+                    Text(if (viewModel.focusRunning) "توقف موقت" else "شروع")
                 }
-                OutlinedButton(onClick = { onNavigate(DestinationId.FOCUS) }) { Text("Details") }
+                OutlinedButton(onClick = { onNavigate(DestinationId.FOCUS) }) { Text("جزئیات") }
             }
         }
 
         WidgetId.RECENT_NOTES -> EvoCard(phenotype) {
-            Text("Recent notes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("یادداشت‌های اخیر", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             val recent = viewModel.notes.collectAsStateWithLifecycle().value.take(3)
             if (recent.isEmpty()) {
-                Text("Nothing captured yet", style = MaterialTheme.typography.bodySmall)
+                Text("هنوز چیزی ثبت نشده", style = MaterialTheme.typography.bodySmall)
             } else {
                 recent.forEach { note ->
                     Text("• ${note.title}", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                 }
             }
-            TextButton(onClick = { onNavigate(DestinationId.NOTES) }) { Text("All notes ($noteCount)") }
+            TextButton(onClick = { onNavigate(DestinationId.NOTES) }) { Text("همهٔ یادداشت‌ها ($noteCount)") }
         }
     }
 }

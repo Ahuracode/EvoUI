@@ -51,6 +51,7 @@ import dev.evoui.ui.EvoViewModel
 import dev.evoui.ui.components.EvoCard
 import dev.evoui.ui.components.GenomePreview
 import dev.evoui.ui.components.SectionHeader
+import dev.evoui.ui.fa
 import dev.evoui.ui.theme.LocalEvoSpacing
 import dev.evoui.data.Reaction
 
@@ -72,12 +73,12 @@ fun LabScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
 
     Column(Modifier.fillMaxSize().padding(spacing.m)) {
         SectionHeader(
-            "Evolution laboratory",
-            "Generation ${state.generation} · ${candidates.size} candidates · manual approval ${if (state.settings.requireApproval) "on" else "off"}",
+            "آزمایشگاه تکامل",
+            "نسل ${state.generation} · ${candidates.size} نامزد · تأیید دستی ${if (state.settings.requireApproval) "روشن" else "خاموش"}",
         )
 
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            listOf("Candidates", "Compare").forEachIndexed { index, label ->
+            listOf("نامزدها", "مقایسه").forEachIndexed { index, label ->
                 SegmentedButton(
                     selected = mode == index,
                     onClick = { mode = index },
@@ -105,8 +106,8 @@ fun LabScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
         } else {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 Text(
-                    "Pick two candidates, preview them side by side, then choose the one you prefer. " +
-                        "The choice is fed back into selection as a pairwise win.",
+                    "دو نامزد را انتخاب کنید، کنار هم ببینید و آن را که بیشتر می‌پسندید برگزینید. " +
+                        "این انتخاب به‌صورت یک برد جفتی به مرحلهٔ گزینش برمی‌گردد.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -126,7 +127,7 @@ fun LabScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
                                 onClick = { right?.let { viewModel.compare(candidate, it) } },
                                 enabled = right != null,
                                 modifier = Modifier.fillMaxWidth(),
-                            ) { Text("Prefer this") }
+                            ) { Text("این را ترجیح می‌دهم") }
                         }
                     }
                     right?.let { candidate ->
@@ -138,13 +139,13 @@ fun LabScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
                                 onClick = { left?.let { viewModel.compare(candidate, it) } },
                                 enabled = left != null,
                                 modifier = Modifier.fillMaxWidth(),
-                            ) { Text("Prefer this") }
+                            ) { Text("این را ترجیح می‌دهم") }
                         }
                     }
                 }
                 Spacer(Modifier.height(spacing.m))
                 Text(
-                    "Pairwise preferences are aggregated per genome hash and survive restarts.",
+                    "ترجیح‌های جفتی بر پایهٔ هش ژنوم جمع می‌شوند و پس از راه‌اندازی دوباره باقی می‌مانند.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -184,13 +185,13 @@ private fun CandidateCard(
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "${individual.origin.name.lowercase()} · fitness ${"%.3f".format(individual.scalar)} · parents ${individual.parents.joinToString { it.take(4) }.ifEmpty { "-" }}",
+                    "${individual.origin.fa()} · تناسب ${"%.3f".format(individual.scalar)} · والدین ${individual.parents.joinToString { it.take(4) }.ifEmpty { "-" }}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (isActive) {
-                Text("LIVE", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Text("فعال", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             }
         }
         Spacer(Modifier.height(LocalEvoSpacing.current.xs))
@@ -198,18 +199,18 @@ private fun CandidateCard(
         Spacer(Modifier.height(LocalEvoSpacing.current.s))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "${candidatePhenotype.typography.family.label} · ${if (candidatePhenotype.palette.dark) "dark" else "light"} · hue ${individual.genome.palette.hue.toInt()}° · ${candidatePhenotype.navigation.style.label}",
+                "${candidatePhenotype.typography.family.label} · ${if (candidatePhenotype.palette.dark) "تیره" else "روشن"} · رنگ ${individual.genome.palette.hue.toInt()}° · ${candidatePhenotype.navigation.style.label}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onLike) { Icon(Icons.Filled.ThumbUp, contentDescription = "Like") }
-            IconButton(onClick = onDislike) { Icon(Icons.Filled.ThumbDown, contentDescription = "Dislike") }
+            IconButton(onClick = onLike) { Icon(Icons.Filled.ThumbUp, contentDescription = "پسندیدن") }
+            IconButton(onClick = onDislike) { Icon(Icons.Filled.ThumbDown, contentDescription = "نپسندیدن") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(LocalEvoSpacing.current.s)) {
-            FilledTonalButton(onClick = onRate) { Text("Rate") }
-            OutlinedButton(onClick = onReject) { Text("Reject") }
-            Button(onClick = onApply, enabled = !isActive) { Text(if (isActive) "Applied" else "Use this") }
+            FilledTonalButton(onClick = onRate) { Text("امتیاز") }
+            OutlinedButton(onClick = onReject) { Text("رد") }
+            Button(onClick = onApply, enabled = !isActive) { Text(if (isActive) "اعمال‌شده" else "استفاده از این") }
         }
     }
 }
@@ -224,7 +225,7 @@ private fun CandidatePicker(
     var expanded by remember { mutableStateOf(false) }
     Column(modifier) {
         OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(selected?.shortId ?: "Select candidate")
+            Text(selected?.shortId ?: "انتخاب نامزد")
         }
         if (expanded) {
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(4.dp)) {
@@ -241,7 +242,7 @@ private fun CandidatePicker(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                TextButton(onClick = { expanded = false }) { Text("Close") }
+                TextButton(onClick = { expanded = false }) { Text("بستن") }
             }
         }
     }
@@ -256,10 +257,10 @@ private fun RatingDialog(
     var property by remember { mutableStateOf(UiProperty.OVERALL) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Rate ${individual.shortId}") },
+        title = { Text("امتیاز به ${individual.shortId}") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Pick a property, then a score from 1 (poor) to 5 (excellent).", style = MaterialTheme.typography.bodySmall)
+                Text("یک ویژگی را انتخاب کنید، سپس امتیاز ۱ (ضعیف) تا ۵ (عالی) بدهید.", style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(8.dp))
                 UiProperty.entries.forEach { item ->
                     Row(
@@ -280,7 +281,7 @@ private fun RatingDialog(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("Score for ${property.label}", style = MaterialTheme.typography.labelMedium)
+                Text("امتیاز برای ${property.label}", style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     (1..5).forEach { score ->
                         FilledTonalButton(
@@ -295,6 +296,6 @@ private fun RatingDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("بستن") } },
     )
 }

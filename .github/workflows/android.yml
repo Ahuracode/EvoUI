@@ -58,10 +58,12 @@ jobs:
           [ -f "$ABI" ] || ABI="$UNIVERSAL"
           cp "$UNIVERSAL" EvoUI-debug.apk
           cp "$ABI" EvoUI-arm64-v8a.apk
+          VERSION=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "ABI of the arm64 asset:"
           "$ANDROID_HOME"/build-tools/35.0.0/aapt2 dump badging EvoUI-arm64-v8a.apk 2>/dev/null | grep -E "^(package|sdkVersion|targetSdkVersion|native-code)" || true
           echo "Native libraries inside the arm64 APK:"
-          unzip -l EvoUI-arm64-v8a.apk | grep -E '\.so$' || echo "none (pure Kotlin/JVM application)"
+          unzip -l EvoUI-arm64-v8a.apk | grep -E '\.so$' || echo "none"
           sha256sum EvoUI-debug.apk EvoUI-arm64-v8a.apk
 
       - name: Upload APK artifacts
@@ -89,29 +91,33 @@ jobs:
         run: |
           set -euo pipefail
 
-          # 1. Main release: keeps the stable "latest" download link working.
-          if gh release view v1.0.0 > /dev/null 2>&1; then
-            gh release upload v1.0.0 EvoUI-debug.apk EvoUI-arm64-v8a.apk --clobber
+          TAG="v${VERSION}"
+          ABI_TAG="${TAG}-arm64-v8a"
+
+          # 1. Main release for this version: keeps releases/latest points working.
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" EvoUI-debug.apk EvoUI-arm64-v8a.apk --clobber
           else
-            gh release create v1.0.0 EvoUI-debug.apk EvoUI-arm64-v8a.apk \
+            gh release create "$TAG" EvoUI-debug.apk EvoUI-arm64-v8a.apk \
               --target main \
-              --title "EvoUI 1.0.0" \
-              --notes "Installable debug APK, built by GitHub Actions from main.
-          EvoUI-debug.apk is the universal build; EvoUI-arm64-v8a.apk is the arm64-v8a artefact.
-          Sideload with \`adb install -r EvoUI-debug.apk\`. Package dev.evoui.debug, minSdk 26, targetSdk 35, no network permission."
+              --title "EvoUI ${VERSION}" \
+              --notes "Installable debug APK built by GitHub Actions from main.
+          EvoUI-debug.apk is the universal build; EvoUI-arm64-v8a.apk carries only the arm64-v8a slice.
+          رابط کاربری فارسی است. Sideload with \`adb install -r EvoUI-debug.apk\`.
+          Package dev.evoui.debug, minSdk 26, targetSdk 35, no network permission."
           fi
 
-          # 2. Dedicated arm64-v8a release. --latest=false keeps "releases/latest" on v1.0.0.
-          if gh release view v1.0.0-arm64-v8a > /dev/null 2>&1; then
-            gh release upload v1.0.0-arm64-v8a EvoUI-arm64-v8a.apk --clobber
+          # 2. Dedicated arm64-v8a release. --latest=false keeps "latest" on the main tag.
+          if gh release view "$ABI_TAG" > /dev/null 2>&1; then
+            gh release upload "$ABI_TAG" EvoUI-arm64-v8a.apk --clobber
           else
-            gh release create v1.0.0-arm64-v8a EvoUI-arm64-v8a.apk \
+            gh release create "$ABI_TAG" EvoUI-arm64-v8a.apk \
               --target main \
               --latest=false \
-              --title "EvoUI 1.0.0 · arm64-v8a" \
-              --notes "arm64-v8a build of EvoUI 1.0.0, produced by GitHub Actions.
+              --title "EvoUI ${VERSION} · arm64-v8a" \
+              --notes "arm64-v8a build of EvoUI ${VERSION}, produced by GitHub Actions.
 
-          This APK contains only the lib/arm64-v8a slice (libandroidx.graphics.path.so and libdatastore_shared_counter.so), so it is the correct download for arm64 phones. Use EvoUI-debug.apk on 32-bit or x86 devices.
+          Contains only the lib/arm64-v8a slice (libandroidx.graphics.path.so and libdatastore_shared_counter.so), so it is the correct download for arm64 phones. Use EvoUI-debug.apk on 32-bit or x86 devices.
 
           Install: \`adb install -r EvoUI-arm64-v8a.apk\` (or open the file on the device).
           Package: dev.evoui.debug · minSdk 26 · targetSdk 35 · no network permission."

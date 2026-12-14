@@ -84,7 +84,7 @@ class EvolutionRepository(
             )
             evolveOnStart = settings.autoEvolve
         }
-        // "Automatic adaptation": exactly one generation per app session, off the main thread.
+        // "سازگاری خودکار": exactly one generation per app session, off the main thread.
         if (evolveOnStart) evolve()
     }
 
@@ -147,16 +147,16 @@ class EvolutionRepository(
                     isEvolving = false,
                     championId = next.best?.id,
                     message = buildString {
-                        append("Generation ${next.generation} evolved")
-                        if (result.rejectedMutations > 0) append(" · ${result.rejectedMutations} unsafe mutations rejected")
-                        if (result.improved) append(" · best improved")
+                        append("نسل ${next.generation} تکامل یافت")
+                        if (result.rejectedMutations > 0) append(" · ${result.rejectedMutations} جهش ناایمن رد شد")
+                        if (result.improved) append(" · بهترین بهتر شد")
                     },
                 )
                 true
             } catch (t: Throwable) {
                 _state.value = _state.value.copy(
                     isEvolving = false,
-                    message = "Evolution failed: ${t.message ?: t::class.simpleName}",
+                    message = "تکامل ناموفق بود: ${t.message ?: t::class.simpleName}",
                 )
                 false
             }
@@ -205,13 +205,13 @@ class EvolutionRepository(
     suspend fun apply(individual: Individual): Boolean = withContext(dispatcher) {
         val validation = GenomeValidator.validate(individual.genome)
         if (!validation.isValid) {
-            _state.value = _state.value.copy(message = "Rejected: ${validation.summary()}")
+            _state.value = _state.value.copy(message = "رد شد: ${validation.summary()}")
             return@withContext false
         }
         settingsRepository.setActiveGenome(GenomeCodec.encode(individual.genome))
         _state.value = _state.value.copy(
             activeGenome = individual.genome,
-            message = "Interface updated to ${individual.shortId}",
+            message = "رابط به ${individual.shortId} تغییر کرد",
         )
         true
     }
@@ -225,7 +225,7 @@ class EvolutionRepository(
         val champion = population.best ?: return@withContext false
         val applied = apply(champion)
         if (applied) {
-            _state.value = _state.value.copy(message = "Restored generation $generation (${champion.shortId})")
+            _state.value = _state.value.copy(message = "نسل $generation بازیابی شد (${champion.shortId})")
         }
         applied
     }
@@ -234,7 +234,7 @@ class EvolutionRepository(
         settingsRepository.setActiveGenome(GenomeCodec.encode(PhenotypeResolver.DEFAULT_GENOME))
         _state.value = _state.value.copy(
             activeGenome = PhenotypeResolver.DEFAULT_GENOME,
-            message = "Reverted to the reference interface",
+            message = "به رابط مرجع بازگشتیم",
         )
     }
 
@@ -252,7 +252,7 @@ class EvolutionRepository(
             history = dao.allGenerations().map { it.toStats() },
             feedback = emptyMap(),
             championId = population.best?.id,
-            message = "Evolution reset to generation 0",
+            message = "تکامل به نسل صفر بازنشانی شد",
         )
     }
 
@@ -280,16 +280,16 @@ class EvolutionRepository(
         try {
             val payload = exportJson.decodeFromString(EvoExport.serializer(), text)
             if (payload.schema != EXPORT_SCHEMA) {
-                _state.value = _state.value.copy(message = "Unsupported export schema ${payload.schema}")
+                _state.value = _state.value.copy(message = "نسخهٔ برون‌بری پشتیبانی نمی‌شود: ${payload.schema}")
                 return@withContext false
             }
             val population = payload.population ?: run {
-                _state.value = _state.value.copy(message = "Export contains no population")
+                _state.value = _state.value.copy(message = "فایل برون‌بری جمعیتی ندارد")
                 return@withContext false
             }
             val invalid = population.individuals.firstOrNull { !GenomeValidator.validate(it.genome).isValid }
             if (invalid != null) {
-                _state.value = _state.value.copy(message = "Import rejected: genome ${invalid.shortId} is invalid")
+                _state.value = _state.value.copy(message = "درون‌بری رد شد: ژنوم ${invalid.shortId} نامعتبر است")
                 return@withContext false
             }
             dao.clearGenerations()
@@ -314,14 +314,14 @@ class EvolutionRepository(
                 feedback = feedback,
                 settings = settingsRepository.current(),
                 championId = champion.id,
-                message = "Imported ${population.individuals.size} genomes from generation ${population.generation}",
+                message = "${population.individuals.size} ژنوم از نسل ${population.generation} درون‌بری شد",
             )
             true
         } catch (e: GenomeDecodingException) {
-            _state.value = _state.value.copy(message = "Import failed: ${e.message}")
+            _state.value = _state.value.copy(message = "درون‌بری ناموفق بود: ${e.message}")
             false
         } catch (e: Exception) {
-            _state.value = _state.value.copy(message = "Import failed: ${e.message}")
+            _state.value = _state.value.copy(message = "درون‌بری ناموفق بود: ${e.message}")
             false
         }
     }
@@ -343,7 +343,7 @@ class EvolutionRepository(
             settings = settingsRepository.current(),
             feedback = emptyMap(),
             championId = population.best?.id,
-            message = "All personalization data deleted",
+            message = "همهٔ داده‌های شخصی‌سازی حذف شد",
         )
     }
 
@@ -371,7 +371,7 @@ class EvolutionRepository(
             population = rescored,
             feedback = feedback,
             championId = rescored.best?.id,
-            message = "Feedback recorded",
+            message = "بازخورد ثبت شد",
         )
     }
 

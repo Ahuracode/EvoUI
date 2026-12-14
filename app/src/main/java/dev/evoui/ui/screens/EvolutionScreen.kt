@@ -50,25 +50,25 @@ fun EvolutionScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
         verticalArrangement = Arrangement.spacedBy(spacing.m),
     ) {
         SectionHeader(
-            "Evolution dashboard",
-            "Generation ${state.generation} · population ${state.population?.individuals?.size ?: 0} · seed ${state.settings.seed}",
+            "داشبورد تکامل",
+            "نسل ${state.generation} · جمعیت ${state.population?.individuals?.size ?: 0} · بذر ${state.settings.seed}",
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(spacing.s), modifier = Modifier.fillMaxWidth()) {
-            StatTile("generation", state.generation.toString(), Modifier.weight(1f))
-            StatTile("best", "%.3f".format(state.bestFitness), Modifier.weight(1f), emphasis = true)
-            StatTile("average", "%.3f".format(state.averageFitness), Modifier.weight(1f))
+            StatTile("نسل", state.generation.toString(), Modifier.weight(1f))
+            StatTile("بهترین", "%.3f".format(state.bestFitness), Modifier.weight(1f), emphasis = true)
+            StatTile("میانگین", "%.3f".format(state.averageFitness), Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(spacing.s), modifier = Modifier.fillMaxWidth()) {
-            StatTile("diversity", "%.2f".format(state.diversity), Modifier.weight(1f))
-            StatTile("mutation", "%.2f".format(state.mutationRate), Modifier.weight(1f))
-            StatTile("ratings", "${state.feedback.values.sumOf { it.ratingCount }}", Modifier.weight(1f))
+            StatTile("تنوع", "%.2f".format(state.diversity), Modifier.weight(1f))
+            StatTile("جهش", "%.2f".format(state.mutationRate), Modifier.weight(1f))
+            StatTile("امتیازها", "${state.feedback.values.sumOf { it.ratingCount }}", Modifier.weight(1f))
         }
 
         EvoCard(phenotype) {
-            Text("Fitness over time", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("تناسب در گذر زمان", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                "best (solid) and population average (faint)",
+                "بهترین (پررنگ) و میانگین جمعیت (کم‌رنگ)",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -82,20 +82,20 @@ fun EvolutionScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.size(spacing.xs))
                 }
-                Text(if (state.isEvolving) "Working…" else "Evolve generation ${state.generation + 1}")
+                Text(if (state.isEvolving) "در حال کار…" else "تکامل نسل ${state.generation + 1}")
             }
-            OutlinedButton(onClick = { viewModel.revertToDefault() }) { Text("Reference UI") }
+            OutlinedButton(onClick = { viewModel.revertToDefault() }) { Text("رابط مرجع") }
         }
 
         EvoCard(phenotype) {
-            Text("Champion genome", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("ژنوم قهرمان", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                champion?.shortId ?: "none",
+                champion?.shortId ?: "هیچ",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                "origin ${champion?.origin?.name ?: "-"} · parents ${champion?.parents?.joinToString { it.take(6) } ?: "-"}",
+                "خاستگاه ${champion?.origin?.name ?: "-"} · والدین ${champion?.parents?.joinToString { it.take(6) } ?: "-"}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -104,10 +104,10 @@ fun EvolutionScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
         }
 
         EvoCard(phenotype) {
-            Text("Objective breakdown", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("تفکیک اهداف", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             val vector = champion?.fitness
             if (vector == null) {
-                Text("No fitness yet", style = MaterialTheme.typography.bodySmall)
+                Text("هنوز تناسبی محاسبه نشده", style = MaterialTheme.typography.bodySmall)
             } else {
                 Objective.entries.forEach { objective ->
                     val value = vector[objective]
@@ -124,7 +124,7 @@ fun EvolutionScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
         }
 
         EvoCard(phenotype) {
-            Text("Population", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("جمعیت", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             state.population?.individuals?.sortedByDescending { it.scalar }?.take(8)?.forEach { individual ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
                     Text(
@@ -141,8 +141,8 @@ fun EvolutionScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
         }
 
         Text(
-            "Everything on this screen is computed on this device. The next generation is drawn from the current " +
-                "population using tournament selection, block crossover and validated mutation.",
+            "همه‌چیز روی همین دستگاه محاسبه می‌شود. نسل بعد با " +
+                "انتخاب تورنمنتی، کراساور بلوکی و جهش اعتبارسنجی‌شده از جمعیت کنونی ساخته می‌شود.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

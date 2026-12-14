@@ -18,10 +18,10 @@ Those rows are produced by the engine, not by a hard-coded script: they are thre
 
 GitHub Actions builds this repository on every push and attaches the APK to the release:
 
-**[Download EvoUI-debug.apk](https://github.com/Ahuracode/EvoUI/releases/latest/download/EvoUI-debug.apk)** (18 MB, `dev.evoui.debug`, minSdk 26)
+**[Download EvoUI-debug.apk](https://github.com/Ahuracode/EvoUI/releases/latest/download/EvoUI-debug.apk)** (18 MB, `dev.evoui.debug`, minSdk 26, version 1.1.0)
 
 For modern phones there is an explicitly labelled arm64 build:
-**[EvoUI-arm64-v8a.apk](https://github.com/Ahuracode/EvoUI/releases/download/v1.0.0-arm64-v8a/EvoUI-arm64-v8a.apk)**.
+**[EvoUI-arm64-v8a.apk](https://github.com/Ahuracode/EvoUI/releases/latest/download/EvoUI-arm64-v8a.apk)**.
 The only native code in the app is two small AndroidX support libraries used by Compose path rendering
 and DataStore's shared counter (about 17 KB in total). The arm64 artefact ships just the
 `lib/arm64-v8a` slice, so it is the right download for modern phones; `EvoUI-debug.apk` is the
@@ -46,14 +46,16 @@ signed with the CI debug key, so uninstall an earlier debug build if Android ref
 | Validation, repair and safe mutation | `evolution/.../genome/GenomeValidator.kt`, `GenomeMutator.kt` |
 | Genetic algorithm (tournament selection, elitism, block crossover, adaptive mutation) | `evolution/.../engine/EvolutionEngine.kt` |
 | Multi-objective fitness (satisfaction, accessibility, usability, efficiency, consistency, novelty) | `evolution/.../fitness/FitnessEvaluator.kt` |
-| Adaptive Compose theme, navigation shell and screens | `app/.../ui/` |
+| Adaptive Compose theme, navigation shell and screens (Persian, RTL-first) | `app/.../ui/` |
+| Pond renderer (genome → organism) | `evolution/.../phenotype/PondSampler.kt`, `PondScreen.kt` |
 | Evolution dashboard, laboratory, genetic inspector, history | `app/.../ui/screens/` |
 | Room persistence, DataStore preferences, crash recovery | `app/.../data/` |
-| 51 JVM tests and instrumented rendering tests | `evolution/src/test`, `app/src/test`, `app/src/androidTest` |
+| 52 JVM tests and instrumented rendering tests | `evolution/src/test`, `app/src/test`, `app/src/androidTest` |
 
 ## Screens
 
 * **Home** – the adaptive dashboard. Widgets, their order, the column count and even the navigation style come from the active genome.
+* **Pond (حوضچه)** – a live environment where every individual of the population is an organism: colour from its palette, size from its type scale, speed from its motion gene. Tap one to inspect and apply it. It is the same population the engine selects from, not a decorative simulation.
 * **Evolution dashboard** – generation, population, best/average fitness, diversity, mutation rate, objective breakdown, fitness history.
 * **Laboratory** – preview candidates, rate individual properties, like/dislike/reject, compare two candidates side by side, apply one.
 * **Genetic inspector** – every gene and its value, mutation log, parents, lineage chain, contrast measurements.
@@ -66,7 +68,7 @@ signed with the CI debug key, so uninstall an earlier debug build if Android ref
 Requirements: JDK 17, Android SDK 35.
 
 ```bash
-./gradlew :evolution:test          # fast, no device needed (47 tests)
+./gradlew :evolution:test          # fast, no device needed (48 tests)
 ./gradlew :app:testDebugUnitTest   # repository/aggregation tests
 ./gradlew :app:assembleDebug       # produces app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:connectedDebugAndroidTest   # requires a device/emulator
@@ -83,6 +85,10 @@ reference generation 0, and two runs that evolved toward opposite tastes. Regene
 `./gradlew :evolution:test --tests "*PhenotypeSnapshotTest*" -Devoui.snapshots=true`.
 
 ![Phenotype comparison](docs/screenshots/phenotype-comparison.png)
+
+The pond, drawn from the same `PondSampler` the app uses (24 genomes, generation 4):
+
+![Pond preview](docs/screenshots/pond-preview.png)
 
 ## Architecture at a glance
 
@@ -131,7 +137,7 @@ Details, formulas and every configurable parameter are documented in [docs/EVOLU
 
 ## Status
 
-Working debug APK, 51 JVM tests green (plus instrumented tests that need a device). The evolutionary engine, persistence, feedback loop and all screens are implemented. Known limitations and next steps are listed at the end of [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Working debug APK 1.1.0, 52 JVM tests green (plus instrumented tests that need a device). The evolutionary engine, persistence, feedback loop and all screens are implemented. Known limitations and next steps are listed at the end of [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Licence
 

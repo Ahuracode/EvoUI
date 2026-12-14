@@ -69,7 +69,7 @@ class EvoViewModel(
     fun rate(genomeHash: String, property: UiProperty, score: Int) {
         viewModelScope.launch {
             evolution.rate(genomeHash, property, score)
-            message = "Rated ${property.label} $score/5"
+            message = "${property.label} با امتیاز $score از ۵ ثبت شد"
         }
     }
 
@@ -77,9 +77,9 @@ class EvoViewModel(
         viewModelScope.launch {
             evolution.react(genomeHash, reaction)
             message = when (reaction) {
-                Reaction.LIKE -> "Candidate liked"
-                Reaction.DISLIKE -> "Candidate disliked"
-                Reaction.REJECT -> "Candidate rejected for this generation"
+                Reaction.LIKE -> "این گزینه پسندیده شد"
+                Reaction.DISLIKE -> "این گزینه نپسندیده شد"
+                Reaction.REJECT -> "این گزینه برای این نسل رد شد"
             }
         }
     }
@@ -87,7 +87,7 @@ class EvoViewModel(
     fun compare(winner: Individual, loser: Individual) {
         viewModelScope.launch {
             evolution.compare(winner.id, loser.id)
-            message = "Preference recorded: ${winner.shortId} over ${loser.shortId}"
+            message = "ترجیح ثبت شد: ${winner.shortId} بر ${loser.shortId}"
         }
     }
 
@@ -120,7 +120,7 @@ class EvoViewModel(
     fun setPopulationSize(size: Int) {
         viewModelScope.launch {
             evolution.updateSettings { it.copy(populationSize = size) }
-            message = "Population size set to $size (applies to the next generation)"
+            message = "اندازهٔ جمعیت روی $size تنظیم شد (از نسل بعد اعمال می‌شود)"
         }
     }
 
@@ -166,7 +166,7 @@ class EvoViewModel(
         if (title.isBlank() && body.isBlank()) return
         viewModelScope.launch {
             content.addNote(title.ifBlank { body.take(40) }, body)
-            message = "Note saved"
+            message = "یادداشت ذخیره شد"
         }
     }
 
@@ -210,7 +210,7 @@ class EvoViewModel(
                 focusRemainingSeconds -= 1
             }
             focusRunning = false
-            message = "Focus session complete"
+            message = "جلسهٔ تمرکز کامل شد"
         }
     }
 

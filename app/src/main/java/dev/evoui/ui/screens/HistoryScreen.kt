@@ -44,13 +44,13 @@ fun HistoryScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
     var importText by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize().padding(spacing.m)) {
-        SectionHeader("Evolution history", "${state.history.size} generations stored locally")
+        SectionHeader("تاریخچهٔ تکامل", "${state.history.size} نسل روی همین دستگاه ذخیره شده")
         Row(horizontalArrangement = Arrangement.spacedBy(spacing.s)) {
             OutlinedButton(onClick = {
                 viewModel.exportJson { exportText = it }
-            }) { Text("Export") }
-            OutlinedButton(onClick = { importText = "" }) { Text("Import") }
-            OutlinedButton(onClick = { viewModel.resetEvolution() }) { Text("Reset") }
+            }) { Text("برون‌بری") }
+            OutlinedButton(onClick = { importText = "" }) { Text("درون‌بری") }
+            OutlinedButton(onClick = { viewModel.resetEvolution() }) { Text("بازنشانی") }
         }
         Spacer(Modifier.height(spacing.m))
 
@@ -64,10 +64,10 @@ fun HistoryScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
     exportText?.let { json ->
         AlertDialog(
             onDismissRequest = { exportText = null },
-            title = { Text("Export personalisation") },
+            title = { Text("برون‌بری شخصی‌سازی") },
             text = {
                 Column {
-                    Text("Copy this and keep it somewhere safe. It contains your genomes, ratings and preferences, and nothing else.",
+                    Text("این متن را جایی امن نگه دارید. فقط ژنوم‌ها، امتیازها و ترجیحات شما را در بر دارد.",
                         style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(spacing.s))
                     OutlinedTextField(
@@ -75,7 +75,7 @@ fun HistoryScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
                         onValueChange = {},
                         minLines = 6,
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("JSON (truncated in preview)") },
+                        label = { Text("JSON (در پیش‌نمایش کوتاه شده)") },
                     )
                 }
             },
@@ -83,19 +83,19 @@ fun HistoryScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
                 TextButton(onClick = {
                     clipboard.setText(AnnotatedString(json))
                     exportText = null
-                }) { Text("Copy to clipboard") }
+                }) { Text("رونوشت در حافظه") }
             },
-            dismissButton = { TextButton(onClick = { exportText = null }) { Text("Close") } },
+            dismissButton = { TextButton(onClick = { exportText = null }) { Text("بستن") } },
         )
     }
 
     importText?.let { json ->
         AlertDialog(
             onDismissRequest = { importText = null },
-            title = { Text("Import personalisation") },
+            title = { Text("درون‌بری شخصی‌سازی") },
             text = {
                 Column {
-                    Text("Paste an EvoUI export. Every genome is validated before it is stored.",
+                    Text("یک فایل برون‌بری EvoUI را بچسبانید. هر ژنوم پیش از ذخیره اعتبارسنجی می‌شود.",
                         style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(spacing.s))
                     OutlinedTextField(
@@ -111,9 +111,9 @@ fun HistoryScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
                 TextButton(onClick = {
                     viewModel.importJson(json)
                     importText = null
-                }) { Text("Import") }
+                }) { Text("درون‌بری") }
             },
-            dismissButton = { TextButton(onClick = { importText = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { importText = null }) { Text("انصراف") } },
         )
     }
 }
@@ -124,22 +124,22 @@ private fun GenerationRow(generation: GenerationStats, phenotype: UiPhenotype, o
         Row {
             Column(Modifier.weight(1f)) {
                 Text(
-                    "Generation ${generation.generation}",
+                    "نسل ${generation.generation}",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "best ${"%.3f".format(generation.best)} · avg ${"%.3f".format(generation.average)} · diversity ${"%.2f".format(generation.diversity)}",
+                    "بهترین ${"%.3f".format(generation.best)} · میانگین ${"%.3f".format(generation.average)} · تنوع ${"%.2f".format(generation.diversity)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    "mutation ${"%.2f".format(generation.mutationRate)} · ${generation.rejectedMutations} rejected",
+                    "جهش ${"%.2f".format(generation.mutationRate)} · ${generation.rejectedMutations} ردشده",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Button(onClick = onRestore) { Text("Restore") }
+            Button(onClick = onRestore) { Text("بازیابی") }
         }
     }
 }

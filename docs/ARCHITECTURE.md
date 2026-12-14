@@ -15,7 +15,7 @@ testable in milliseconds and impossible to entangle with the UI lifecycle. `:app
 evolution/src/main/kotlin/dev/evoui/evolution/
 ├── genome/      Genome, GenomeCodec, GenomeValidator, GenomeMutator, GenomeCrossover,
 │                GenomeDistance, MutationRecord
-├── phenotype/   UiPhenotype, PhenotypeResolver, ColorMath
+├── phenotype/   UiPhenotype, PhenotypeResolver, ColorMath, PondSampler
 ├── fitness/     FitnessWeights, FitnessVector, FitnessEvaluator, CandidateFeedback
 ├── engine/      EvolutionConfig, EvolutionEngine, Population, Individual, GenerationStats
 ├── registry/    FeatureRegistry (features, widgets, destinations)
@@ -96,6 +96,13 @@ Room snapshot ─► EvolutionRepository.state ─► EvoViewModel.phenotype (St
   layout direction handle RTL without direction-specific code.
 * Motion: `ResolvedMotion` controls `NavHost` enter/exit transitions and exposes durations for
   components. With animations disabled, transitions are `EnterTransition.None`.
+* Localisation: the interface is Persian and RTL-first. `EvoTheme` provides
+  `LocalLayoutDirection.Rtl`, all engine-side labels (destinations, features, widgets, objectives,
+  properties) are Persian, and navigation mirroring comes from Compose rather than manual layout.
+* Pond: `PondScreen` draws the live population on a Compose `Canvas`. `PondSampler` (pure Kotlin)
+  turns each `Individual` into a `PondOrganism` — colour from its palette, radius from its type
+  scale, speed from its motion gene and density, position from a hash of the genome. The frame loop
+  runs in `withFrameNanos`; tapping an organism opens its genome summary with an *apply* action.
 
 ## 5. State, persistence and recovery
 
