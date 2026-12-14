@@ -7,7 +7,7 @@ The Compose layer is covered by contract tests that assert a phenotype always re
 ## How to run
 
 ```bash
-./gradlew :evolution:test                  # 46 tests, no Android SDK required beyond Gradle
+./gradlew :evolution:test                  # 46 tests (47 with the opt-in snapshot renderer)
 ./gradlew :app:testDebugUnitTest           # 4 tests (repository aggregation)
 ./gradlew :app:assembleDebugAndroidTest    # compiles the instrumented suite
 ./gradlew :app:connectedDebugAndroidTest   # runs UI tests on a device/emulator
@@ -28,6 +28,7 @@ Test reports: `evolution/build/reports/tests/test/index.html` and
 | `PhenotypeTest` | 6 | deterministic resolution, hue changes visible colours, navigation bounded with required destinations, feature removal prunes UI, typography/motion carry-through, 50 random genomes all render accessibly |
 | `EvolutionEngineTest` | 10 | bootstrap validity and diversity, generation transitions, elitism, strong feedback produces the champion, identical seeds reproduce identical populations, different seeds diverge, diversity retained over 8 generations, adaptive mutation moves, population JSON round trip, child/parent distance |
 | `EvolutionPerformanceTest` | 2 | 20 generations × 40 individuals within budget; 2 000 genome decodes within budget |
+| `PhenotypeSnapshotTest` | 1 (opt-in) | renders `docs/screenshots/*.png` from real evolved genomes; asserts both synthetic users converge |
 | `FeedbackAggregationTest` (app) | 4 | per-genome aggregation of ratings/reactions, pairwise wins and losses, ignored junk input, derived state metrics |
 
 Instrumented (`app/src/androidTest`):

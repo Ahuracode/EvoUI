@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -22,8 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -130,13 +127,6 @@ fun EvolutionScreen(viewModel: EvoViewModel, phenotype: UiPhenotype) {
             Text("Population", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             state.population?.individuals?.sortedByDescending { it.scalar }?.take(8)?.forEach { individual ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
-                    Spacer(
-                        Modifier
-                            .size(12.dp)
-                            .clip(CircleShape)
-                            .then(Modifier)
-                            .padding(0.dp),
-                    )
                     Text(
                         individual.shortId,
                         style = MaterialTheme.typography.bodySmall,

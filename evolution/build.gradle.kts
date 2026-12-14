@@ -25,4 +25,14 @@ tasks.withType<Test>().configureEach {
     useJUnit()
     // Deterministic property/golden tests must not depend on the host default locale.
     systemProperty("user.language", "en")
+    // Phenotype posters are opt-in: render with -Devoui.snapshots=true
+    systemProperty("evoui.snapshots", System.getProperty("evoui.snapshots") ?: "false")
+    systemProperty(
+        "evoui.snapshot.dir",
+        System.getProperty("evoui.snapshot.dir") ?: "${rootProject.projectDir}/docs/screenshots",
+    )
+    testLogging {
+        events("passed", "skipped", "failed")
+        showStandardStreams = true
+    }
 }

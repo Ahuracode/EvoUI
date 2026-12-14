@@ -53,6 +53,14 @@ Install with `adb install -r app/build/outputs/apk/debug/app-debug.apk`, or open
 
 First launch: generation 0 is bootstrapped on the device (18 genomes). Tap **Evolve now** on Home, rate candidates in the Laboratory, and watch the champion change. To see divergence between installations, clear app data and repeat with different ratings.
 
+## Phenotype snapshots
+
+These panels are drawn from real `UiPhenotype` values produced by the engine (not emulator screenshots): the
+reference generation 0, and two runs that evolved toward opposite tastes. Regenerate them with
+`./gradlew :evolution:test --tests "*PhenotypeSnapshotTest*" -Devoui.snapshots=true`.
+
+![Phenotype comparison](docs/screenshots/phenotype-comparison.png)
+
 ## Architecture at a glance
 
 ```
