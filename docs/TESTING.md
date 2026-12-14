@@ -7,7 +7,7 @@ The Compose layer is covered by contract tests that assert a phenotype always re
 ## How to run
 
 ```bash
-./gradlew :evolution:test                  # 46 tests (47 with the opt-in snapshot renderer)
+.gradlew :evolution:test                  # 47 tests (48 with the opt-in snapshot renderer)
 ./gradlew :app:testDebugUnitTest           # 4 tests (repository aggregation)
 ./gradlew :app:assembleDebugAndroidTest    # compiles the instrumented suite
 ./gradlew :app:connectedDebugAndroidTest   # runs UI tests on a device/emulator
@@ -26,7 +26,7 @@ Test reports: `evolution/build/reports/tests/test/index.html` and
 | `GenomeOperatorTest` | 7 | 300 sequential mutations stay valid; bounds respected; seed reproducibility; auditable records; crossover mixes whole blocks; order crossover preserves permutations; different seeds explore differently |
 | `FitnessEvaluatorTest` | 8 | ratings drive satisfaction, likes/rejections move it, fitness ∈ [0,1], positive feedback raises the same genome's score, weight normalisation, Pareto dominance, accessibility term, behavioural signals cannot substitute for ratings |
 | `PhenotypeTest` | 6 | deterministic resolution, hue changes visible colours, navigation bounded with required destinations, feature removal prunes UI, typography/motion carry-through, 50 random genomes all render accessibly |
-| `EvolutionEngineTest` | 10 | bootstrap validity and diversity, generation transitions, elitism, strong feedback produces the champion, identical seeds reproduce identical populations, different seeds diverge, diversity retained over 8 generations, adaptive mutation moves, population JSON round trip, child/parent distance |
+| `EvolutionEngineTest` | 11 | bootstrap validity and diversity, generation transitions, elitism, strong feedback produces the champion, identical seeds reproduce identical populations, different seeds and different feedback diverge, diversity retained over 8 generations, adaptive mutation moves, population JSON round trip, child/parent distance |
 | `EvolutionPerformanceTest` | 2 | 20 generations × 40 individuals within budget; 2 000 genome decodes within budget |
 | `PhenotypeSnapshotTest` | 1 (opt-in) | renders `docs/screenshots/*.png` from real evolved genomes; asserts both synthetic users converge |
 | `FeedbackAggregationTest` (app) | 4 | per-genome aggregation of ratings/reactions, pairwise wins and losses, ignored junk input, derived state metrics |

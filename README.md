@@ -26,7 +26,7 @@ Those rows are produced by the engine, not by a hard-coded script: they are thre
 | Adaptive Compose theme, navigation shell and screens | `app/.../ui/` |
 | Evolution dashboard, laboratory, genetic inspector, history | `app/.../ui/screens/` |
 | Room persistence, DataStore preferences, crash recovery | `app/.../data/` |
-| Unit and instrumented tests | `evolution/src/test`, `app/src/test`, `app/src/androidTest` |
+| 51 JVM tests and instrumented rendering tests | `evolution/src/test`, `app/src/test`, `app/src/androidTest` |
 
 ## Screens
 
@@ -43,7 +43,7 @@ Those rows are produced by the engine, not by a hard-coded script: they are thre
 Requirements: JDK 17, Android SDK 35.
 
 ```bash
-./gradlew :evolution:test          # fast, no device needed (46 tests)
+./gradlew :evolution:test          # fast, no device needed (47 tests)
 ./gradlew :app:testDebugUnitTest   # repository/aggregation tests
 ./gradlew :app:assembleDebug       # produces app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:connectedDebugAndroidTest   # requires a device/emulator
@@ -108,7 +108,7 @@ Details, formulas and every configurable parameter are documented in [docs/EVOLU
 
 ## Status
 
-Working debug APK, 46 JVM tests green (plus instrumented tests that need a device). The evolutionary engine, persistence, feedback loop and all screens are implemented. Known limitations and next steps are listed at the end of [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Working debug APK, 51 JVM tests green (plus instrumented tests that need a device). The evolutionary engine, persistence, feedback loop and all screens are implemented. Known limitations and next steps are listed at the end of [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Licence
 

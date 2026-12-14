@@ -31,7 +31,8 @@ First complete, runnable implementation.
 
 ### Tests and documentation
 
-* 50 JVM tests (46 engine + 4 app), including performance budgets.
+* 51 JVM tests (47 engine + 4 app), including performance budgets and an
+  identical-seed/different-feedback divergence test.
 * Instrumented Compose tests for rendering and RTL (compile-verified, device-run pending).
 * Architecture, evolution, audit, testing and provenance documentation; CI workflow.
 * Debug APK builds successfully with AGP 8.7.3 / Kotlin 2.0.21 / compileSdk 35.

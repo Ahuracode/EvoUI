@@ -147,6 +147,34 @@ class EvolutionEngineTest {
     }
 
     @Test
+    fun `identical seeds with different feedback evolve different interfaces`() {
+        val engineA = engine(seed = 99L, size = 16)
+        val engineB = engine(seed = 99L, size = 16)
+        var userA = engineA.bootstrap()
+        var userB = engineB.bootstrap()
+
+        fun feedback(population: dev.evoui.evolution.engine.Population, preferDark: Boolean): Map<String, CandidateFeedback> =
+            population.individuals.associate { individual ->
+                val matches = individual.genome.palette.dark == preferDark
+                individual.id to CandidateFeedback(
+                    ratings = UiProperty.entries.map { PropertyRating(it, if (matches) 5 else 1) },
+                    likes = if (matches) 1 else 0,
+                )
+            }
+
+        repeat(14) {
+            userA = engineA.nextGeneration(userA, feedback(userA, preferDark = true)).population
+            userB = engineB.nextGeneration(userB, feedback(userB, preferDark = false)).population
+        }
+
+        val championA = userA.best!!
+        val championB = userB.best!!
+        assertNotEquals(championA.id, championB.id)
+        assertTrue(championA.genome.palette.dark)
+        assertTrue(!championB.genome.palette.dark)
+    }
+
+    @Test
     fun `distance between unrelated genomes is larger than between siblings`() {
         val engine = engine(size = 10)
         val population = engine.bootstrap()
