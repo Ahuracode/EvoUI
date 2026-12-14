@@ -8,6 +8,13 @@ pixel-art scene with a Persian interface.
 
 [![Android CI](https://github.com/Ahuracode/EvoUI/actions/workflows/android.yml/badge.svg)](https://github.com/Ahuracode/EvoUI/actions/workflows/android.yml)
 
+## Play in the browser (WebAssembly)
+
+**https://ahuracode.github.io/EvoUI/** — the same Rust core compiled to
+WebAssembly, rendered by the same Rust pixel renderer into a canvas.
+Pause, speed, new world, mouse-wheel/pinch zoom and drag pan, live stats
+and largest villages, Persian RTL pixel UI. No install needed.
+
 ## Download
 
 - **arm64-v8a:** [EvoUI-arm64-v8a.apk](https://github.com/Ahuracode/EvoUI/releases/latest/download/EvoUI-arm64-v8a.apk)
@@ -80,6 +87,12 @@ needed to obtain the APK.
   an RGB buffer with a dependency-free PNG encoder.
 - `rust/evoui-jni` — JNI bridge (`cdylib`) exposing the world to
   `dev.evoui.villages.VillageEngine`.
+- `rust/evoui-wasm` — raw `wasm32-unknown-unknown` exports (no
+  wasm-bindgen, no dependencies): create/tick the world, render an RGBA
+  frame with the core pixel renderer, read stats JSON from linear memory.
+- `web/index.html` — the browser front-end (canvas + Persian RTL pixel UI).
+  GitHub Actions (`.github/workflows/pages.yml`) builds the `.wasm` and
+  deploys GitHub Pages on every push to `main`.
 - `app/src/main/java/dev/evoui/villages/VillageActivity.kt` — the launcher
   activity and only screen: Compose Canvas pixel scene, pinch zoom / pan,
   stats. If the native library is missing in a local build, the screen
@@ -103,6 +116,16 @@ JDK 17, Android SDK 37.
 ```bash
 ./gradlew :app:assembleDebug         # app/build/outputs/apk/debug/
 cd rust && cargo test --workspace    # simulation tests
+```
+
+Web version locally:
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo build --release --manifest-path rust/Cargo.toml \
+  -p evoui-wasm --target wasm32-unknown-unknown
+cp rust/target/wasm32-unknown-unknown/release/evoui_wasm.wasm web/
+python3 -m http.server -d web 8000   # http://localhost:8000
 ```
 
 ## History

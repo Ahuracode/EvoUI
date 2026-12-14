@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — WebAssembly web version (نسخهٔ وب)
+
+* EvoUI now runs in the browser: https://ahuracode.github.io/EvoUI/
+* New `rust/evoui-wasm` crate: raw `wasm32-unknown-unknown` exports, no
+  wasm-bindgen and no dependencies. The world is created/ticked in Rust
+  and each frame is rendered by the same Rust pixel renderer as Android
+  into an RGBA buffer that JS draws to a canvas, so the pixel look is
+  identical.
+* `web/index.html`: Persian RTL pixel UI — pause, speed, new world,
+  whole-map, mouse-wheel/pinch zoom, drag pan (toroidal wrap), live
+  stats and largest villages with traits. Scene and panels never overlap.
+* GitHub Actions workflow `pages.yml` builds the `.wasm` and deploys
+  GitHub Pages on push to `main`. Android app and version unchanged.
+
 ## 3.3.0 — Evolved architecture & pixel UI (معماری تکامل‌یافته)
 
 * Design research applied (principles only, original sprites): buildings

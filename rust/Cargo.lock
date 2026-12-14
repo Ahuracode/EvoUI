@@ -43,6 +43,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "evoui-wasm"
+version = "3.3.0"
+dependencies = [
+ "evoui-core",
+]
+
+[[package]]
 name = "jni"
 version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,12 @@
+[package]
+name = "evoui-wasm"
+version = "3.3.0"
+edition = "2021"
+description = "EvoUI WebAssembly bridge: raw wasm32 exports over evoui-core, no dependencies"
+license = "GPL-3.0-only"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+evoui-core = { path = "../evoui-core" }

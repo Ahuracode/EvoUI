@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EvoUI — دهکده‌های پیکسلی</title>
+<meta name="description" content="دهکده‌های پیکسلی که جهش می‌یابند، دهکدهٔ تازه می‌سازند و با هم نبرد می‌کنند — موتور Rust در مرورگر با WebAssembly">
+<style>
+  :root{
+    --ink:#2b2118; --paper:#f3e5c3; --panel:#fff8e7; --edge:#8a6d3b;
+    --accent:#b3541e; --accent2:#3e7d3a; --sky:#346ebe;
+  }
+  *{box-sizing:border-box; letter-spacing:0}
+  body{
+    margin:0; background:#22331f; color:var(--ink);
+    font-family:Tahoma,"Segoe UI",system-ui,sans-serif;
+    background-image:repeating-conic-gradient(#263a23 0% 25%, #22331f 0% 50%);
+    background-size:16px 16px;
+  }
+  .wrap{max-width:1180px; margin:0 auto; padding:14px}
+  header{
+    background:var(--panel); border:4px solid var(--ink);
+    box-shadow:0 4px 0 var(--ink); padding:10px 16px; margin-bottom:12px;
+    display:flex; flex-wrap:wrap; gap:8px; align-items:baseline; justify-content:space-between;
+  }
+  h1{margin:0; font-size:26px}
+  h1 .en{color:var(--accent)}
+  header p{margin:0; font-size:14px; color:#5a4a33}
+  .layout{display:grid; grid-template-columns:1fr 290px; gap:12px; align-items:start}
+  @media (max-width:860px){ .layout{grid-template-columns:1fr} }
+  .scene{
+    background:#1c2b1a; border:4px solid var(--ink); box-shadow:0 4px 0 var(--ink);
+    padding:8px;
+  }
+  canvas#view{
+    display:block; width:100%; aspect-ratio:1/1; background:var(--sky);
+    image-rendering:pixelated; image-rendering:crisp-edges;
+    cursor:grab; touch-action:none;
+  }
+  canvas#view:active{cursor:grabbing}
+  .controls{
+    display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; align-items:center;
+  }
+  button, select{
+    font:inherit; font-size:15px; font-weight:bold; cursor:pointer;
+    background:var(--paper); color:var(--ink);
+    border:3px solid var(--ink); box-shadow:0 3px 0 var(--ink);
+    padding:6px 14px; border-radius:0;
+  }
+  button:active{transform:translateY(2px); box-shadow:0 1px 0 var(--ink)}
+  button.primary{background:var(--accent); color:#fff}
+  .hint{font-size:13px; color:#d8e6c8}
+  aside{
+    background:var(--panel); border:4px solid var(--ink);
+    box-shadow:0 4px 0 var(--ink); padding:12px 14px;
+  }
+  aside h2{margin:0 0 8px; font-size:18px; border-bottom:3px dashed var(--edge); padding-bottom:6px}
+  .stats{display:grid; grid-template-columns:1fr auto; gap:4px 10px; font-size:15px; margin-bottom:14px}
+  .stats b{font-variant-numeric:tabular-nums}
+  ol.villages{margin:0; padding-inline-start:22px; font-size:14px; line-height:1.9}
+  ol.villages .traits{color:#5a4a33; font-size:12.5px; display:block; line-height:1.5}
+  footer{color:#cfe0bd; font-size:13px; text-align:center; padding:14px 6px 4px}
+  footer a{color:#ffd98a}
+  #loading{color:#fff; text-align:center; padding:40px 0; font-size:17px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><span class="en">EvoUI</span> — دهکده‌های پیکسلی</h1>
+    <p>دهکده‌ها جهش می‌یابند، دهکدهٔ تازه می‌سازند و سر زمین نبرد می‌کنند · موتور Rust + WebAssembly</p>
+  </header>
+
+  <div class="layout">
+    <div class="scene">
+      <div id="loading">در حال بارگذاری جهان دهکده‌ها…</div>
+      <canvas id="view" width="900" height="900" hidden></canvas>
+      <div class="controls">
+        <button id="pause" class="primary">⏸ توقف</button>
+        <label class="hint" for="speed">سرعت</label>
+        <select id="speed">
+          <option value="1">آهسته</option>
+          <option value="3" selected>معمولی</option>
+          <option value="10">تند</option>
+          <option value="30">خیلی تند</option>
+        </select>
+        <button id="new-world">🌍 جهان تازه</button>
+        <button id="whole">🗺 کل نقشه</button>
+        <span class="hint">زوم: چرخ موس یا دو انگشت · جابه‌جایی: کشیدن</span>
+      </div>
+    </div>
+
+    <aside>
+      <h2>آمار جهان</h2>
+      <div class="stats">
+        <span>تیک</span><b id="st-tick">–</b>
+        <span>دهکدهٔ زنده</span><b id="st-alive">–</b>
+        <span>جمعیت</span><b id="st-pop">–</b>
+        <span>دهکدهٔ ساخته‌شده</span><b id="st-founded">–</b>
+        <span>نبرد</span><b id="st-battles">–</b>
+        <span>زمین تصرف‌شده</span><b id="st-captured">–</b>
+        <span>نابودی</span><b id="st-extinct">–</b>
+      </div>
+      <h2>بزرگ‌ترین دهکده‌ها</h2>
+      <ol class="villages" id="largest"></ol>
+    </aside>
+  </div>
+
+  <footer>
+    ساخته‌شده با Rust و WebAssembly ·
+    <a href="https://github.com/Ahuracode/EvoUI">کد منبع و نسخهٔ اندروید در GitHub</a>
+  </footer>
+</div>
+
+<script>
+"use strict";
+const MAP = 256;                 // map is MAP x MAP cells, toroidal
+const canvas = document.getElementById("view");
+const ctx = canvas.getContext("2d");
+ctx.imageSmoothingEnabled = false;
+const frame = document.createElement("canvas");
+const fctx = frame.getContext("2d");
+
+let wasm = null, memory = null;
+let running = true;
+let ticksPerFrame = 3;
+// View: centre in cell coordinates + display pixels per cell.
+let cx = MAP / 2, cy = MAP / 2, scale = 3.5;
+let frameTile = 0;               // tile size of the current RGBA frame
+let dirty = true;                // frame needs re-render
+
+const fa = n => Number(n).toLocaleString("fa-IR");
+
+async function init() {
+  const resp = await fetch("evoui_wasm.wasm");
+  const { instance } = await WebAssembly.instantiateStreaming(resp, {});
+  wasm = instance.exports;
+  memory = wasm.memory;
+  wasm.evoui_new((Math.random() * 0xffffffff) >>> 0);
+  document.getElementById("loading").hidden = true;
+  canvas.hidden = false;
+  fitScale();
+  requestAnimationFrame(loop);
+}
+
+function fitScale() {
+  // Whole map fits the canvas at start.
+  scale = canvas.width / MAP;
+  cx = MAP / 2; cy = MAP / 2;
+  dirty = true;
+}
+
+function tileForScale() {
+  // Render resolution follows zoom so close-ups stay detailed (LOD).
+  if (scale < 3) return 3;
+  if (scale < 5.5) return 5;
+  if (scale < 9) return 8;
+  return 12;
+}
+
+function renderFrame() {
+  const tile = tileForScale();
+  const ptr = wasm.evoui_render(tile);
+  const w = wasm.evoui_frame_width(), h = wasm.evoui_frame_height();
+  const len = wasm.evoui_frame_len();
+  // Re-read memory.buffer: growth detaches the old one.
+  const bytes = new Uint8ClampedArray(memory.buffer, ptr, len);
+  if (frame.width !== w || frame.height !== h) { frame.width = w; frame.height = h; }
+  fctx.putImageData(new ImageData(new Uint8ClampedArray(bytes), w, h), 0, 0);
+  frameTile = tile;
+  dirty = false;
+}
+
+function draw() {
+  const cw = canvas.width, ch = canvas.height;
+  const viewCells = cw / scale;                    // cells visible across
+  const srcCells = viewCells;                      // same in frame pixels below
+  const srcSize = srcCells * frameTile;
+  const srcX = (cx - viewCells / 2) * frameTile;
+  const srcY = (cy - (ch / scale) / 2) * frameTile;
+  const worldPx = MAP * frameTile;
+  ctx.fillStyle = "#346ebe";
+  ctx.fillRect(0, 0, cw, ch);
+  // Toroidal wrap: draw the frame shifted by whole worlds as needed.
+  for (const ox of [-worldPx, 0, worldPx]) {
+    for (const oy of [-worldPx, 0, worldPx]) {
+      const sx = srcX + ox, sy = srcY + oy;
+      if (sx + srcSize < 0 || sy + srcSize < 0 || sx > worldPx || sy > worldPx) continue;
+      // Clip source to the frame, mapping the clip into destination space.
+      const clipX = Math.max(0, sx), clipY = Math.max(0, sy);
+      const clipW = Math.min(worldPx, sx + srcSize) - clipX;
+      const clipH = Math.min(worldPx, sy + srcSize) - clipY;
+      if (clipW <= 0 || clipH <= 0) continue;
+      const dx = (clipX - sx) / srcSize * cw;
+      const dy = (clipY - sy) / srcSize * ch;
+      const dw = clipW / srcSize * cw;
+      const dh = clipH / srcSize * ch;
+      ctx.drawImage(frame, clipX, clipY, clipW, clipH, dx, dy, dw, dh);
+    }
+  }
+}
+
+let infoTimer = 0;
+function updateInfo(now) {
+  if (now - infoTimer < 400) return;
+  infoTimer = now;
+  const ptr = wasm.evoui_info();
+  const len = wasm.evoui_info_len();
+  const text = new TextDecoder().decode(new Uint8Array(memory.buffer, ptr, len));
+  const info = JSON.parse(text);
+  document.getElementById("st-tick").textContent = fa(info.tick);
+  document.getElementById("st-alive").textContent = fa(info.alive);
+  document.getElementById("st-pop").textContent = fa(info.population);
+  document.getElementById("st-founded").textContent = fa(info.founded);
+  document.getElementById("st-battles").textContent = fa(info.battles);
+  document.getElementById("st-captured").textContent = fa(info.captured);
+  document.getElementById("st-extinct").textContent = fa(info.extinct);
+  const list = document.getElementById("largest");
+  list.innerHTML = info.largest.map(v =>
+    `<li><b>${v.name}</b> — جمعیت ${fa(v.pop)}، زمین ${fa(v.land)}، نسل ${fa(v.gen)}` +
+    `<span class="traits">جنگاوری ${fa(v.agg)} · باروری ${fa(v.fert)} · دفاع ${fa(v.def)} · گسترش ${fa(v.exp)} · جهش ${fa(v.mut)}</span></li>`
+  ).join("");
+}
+
+function loop(now) {
+  if (running) {
+    wasm.evoui_tick(ticksPerFrame);
+    dirty = true;
+  }
+  if (dirty || tileForScale() !== frameTile) renderFrame();
+  draw();
+  updateInfo(now);
+  requestAnimationFrame(loop);
+}
+
+// --- controls ---------------------------------------------------------------
+const pauseBtn = document.getElementById("pause");
+pauseBtn.addEventListener("click", () => {
+  running = !running;
+  pauseBtn.textContent = running ? "⏸ توقف" : "▶ ادامه";
+});
+document.getElementById("speed").addEventListener("change", e => {
+  ticksPerFrame = Number(e.target.value);
+});
+document.getElementById("new-world").addEventListener("click", () => {
+  wasm.evoui_new((Math.random() * 0xffffffff) >>> 0);
+  fitScale();
+});
+document.getElementById("whole").addEventListener("click", fitScale);
+
+// --- zoom / pan --------------------------------------------------------------
+function clampScale() {
+  scale = Math.min(28, Math.max(canvas.width / MAP, scale));
+}
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) / rect.width * canvas.width;
+  const my = (e.clientY - rect.top) / rect.height * canvas.height;
+  const beforeX = cx + (mx - canvas.width / 2) / scale;
+  const beforeY = cy + (my - canvas.height / 2) / scale;
+  scale *= e.deltaY < 0 ? 1.18 : 1 / 1.18;
+  clampScale();
+  cx = beforeX - (mx - canvas.width / 2) / scale;
+  cy = beforeY - (my - canvas.height / 2) / scale;
+  dirty = true;
+}, { passive: false });
+
+const pointers = new Map();
+let pinchDist = 0;
+canvas.addEventListener("pointerdown", e => {
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+  }
+});
+canvas.addEventListener("pointermove", e => {
+  if (!pointers.has(e.pointerId)) return;
+  const prev = pointers.get(e.pointerId);
+  const rect = canvas.getBoundingClientRect();
+  const toCanvas = rect.width / canvas.width;
+  if (pointers.size === 1) {
+    cx -= (e.clientX - prev.x) / toCanvas / scale;
+    cy -= (e.clientY - prev.y) / toCanvas / scale;
+  }
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinchDist > 0) { scale *= d / pinchDist; clampScale(); }
+    pinchDist = d;
+  }
+  cx = ((cx % MAP) + MAP) % MAP;
+  cy = ((cy % MAP) + MAP) % MAP;
+});
+const endPointer = e => pointers.delete(e.pointerId);
+canvas.addEventListener("pointerup", endPointer);
+canvas.addEventListener("pointercancel", endPointer);
+
+init().catch(err => {
+  document.getElementById("loading").textContent =
+    "بارگذاری WebAssembly ناموفق بود: " + err.message;
+});
+</script>
+</body>
+</html>
